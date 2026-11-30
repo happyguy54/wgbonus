@@ -36,8 +36,9 @@ when it rises more than 1 % (turns played in between). The target's
 readiness does not drive it - the týl drops run 9, 7, 5, 4, 3, 2, 1 whoever
 sends them, yet #65 -> #89 on 22.11 falls evenly 0.87 -> 0.73 while the drops
 shrink 9 -> 1, #83 -> #113 on 5.10 stays at 0.90-0.92 while the target loses
-31 points (his prestiž +1.5 % before each attack), and an ally opening on a
-target others just hit starts at his usual level. Noční steps with flat
+31 points (his prestiž +1.5 % before each attack); the one ally run opened on
+a target others had just hit (#31 -> #143, 24.11.) starts at his usual level.
+Noční steps with flat
 prestiž: -0.5 %. Candidate: the attacker's own readiness (help 6.2.4: falls
 after each attack, more when more units go; +1-6 % per turn), perhaps through
 the attack bonus (the user's idea). The October note below (#83's týl XP
