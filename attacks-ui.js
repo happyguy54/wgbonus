@@ -1070,6 +1070,31 @@
         }
     }
 
+    /**
+     * POST records in parts (A.uploadChunks: at most ~1 MB each, only the
+     * worker's columns and non-empty values) - the worker refuses a body over
+     * 5 MB, and the whole store is more than that (2026-11-30: "Příliš velký
+     * požadavek."). Returns the worker's replies summed; `total` is the last.
+     */
+    async function postChunked(collection, records, cols) {
+        const parts = A.uploadChunks(records, { cols });
+        if (!parts.length) return syncCall(collection, 'POST', []);
+        const sum = { added: 0, duplicates: 0, skipped: 0, doplneno: 0, total: 0 };
+        for (let i = 0; i < parts.length; i++) {
+            if (parts.length > 1) ui.syncInfo.textContent = `Nahrávám… ${collection} ${i + 1}/${parts.length}`;
+            let r;
+            try { r = await syncCall(collection, 'POST', parts[i]); }
+            catch (e) {
+                throw new Error(e.message + (i ? ` (část ${i + 1} z ${parts.length}; předchozí části jsou uložené,`
+                    + ' stačí nahrát znovu)' : ''));
+            }
+            ['added', 'duplicates', 'skipped', 'doplneno'].forEach(k => { sum[k] += r[k] || 0; });
+            sum.total = r.total;
+            if (r.pridane_sloupce) sum.pridane_sloupce = r.pridane_sloupce;
+        }
+        return sum;
+    }
+
     /** Push what is here up, so the others see it. */
     async function pushShared() {
         if (!readSync().secret) {
@@ -1104,17 +1129,17 @@
                 // Not a loss of anything else: the worker just drops these fields.
                 stale = ' Sesvačenost tento worker neukládá — nasaďte nový worker/wgbonus-worker.js a nahrajte znovu.';
             }
-            const atk = await syncCall('attacks', 'POST', records);
+            const atk = await postChunked('attacks', records, cols);
             let konfNote = '';
             if (konfliktRows.length) {
                 try {
-                    const k = await syncCall('konflikty', 'POST', konfliktRows);
+                    const k = await postChunked('konflikty', konfliktRows);
                     konfNote = `, konfliktů nových ${k.added}`;
                 } catch (e) { konfNote = `, konflikty se nepodařilo nahrát (${e.message})`; }
             }
             if ((settings.valky || []).length) {
                 try {
-                    const v = await syncCall('valky', 'POST', settings.valky.map(w => ({
+                    const v = await postChunked('valky', settings.valky.map(w => ({
                         id: `${w.ali}|${w.proti}|${w.od}`, cas: w.od, ali: w.ali, proti: w.proti, od: w.od, konec: w.do || null })));
                     if (v.added) konfNote += `, válek nových ${v.added}`;
                 } catch (e) {

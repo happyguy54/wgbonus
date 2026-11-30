@@ -1089,6 +1089,14 @@ section('wars from the alliance page (p=aliance, Aktuální války)');
     eq('a target without an alliance: no war possible, a third', A.scopeFor({ typ: 'tyl', cas: '2026-11-20 21:23:52', cil_id: 50, cil_aliance: null }, { valky: w2 }).valka_xp, 1 / 3);
     eq('…with no wars typed in too', A.scopeFor({ typ: 'tyl', cas: '2026-11-20 21:23:52', cil_id: 50 }, {}).valka_xp, 1 / 3);
     eq('a record without a target stays at 1', A.scopeFor({ typ: 'tyl', cas: '2026-11-20 21:23:52' }, {}).valka_xp, 1);
+    // Upload parts: the worker refuses a body over 5 MB (2026-11-30).
+    const ch = A.uploadChunks([{ id: 'a', x: 1, y: null, vlozeno: 'z' }, null, { id: 'b', x: 'ž'.repeat(10) }, { id: 'c', x: 2 }], { maxBytes: 30 });
+    eq('parts: order kept, empty values, vlozeno and nulls dropped, a part closes at maxBytes (UTF-8)',
+        JSON.stringify(ch), JSON.stringify([[{ id: 'a', x: 1 }], [{ id: 'b', x: 'ž'.repeat(10) }], [{ id: 'c', x: 2 }]]));
+    eq('parts: a record over maxBytes goes alone, maxCount holds',
+        A.uploadChunks([{ id: 'a', x: 'y'.repeat(99) }, { id: 'b' }, { id: 'c' }, { id: 'd' }], { maxBytes: 50, maxCount: 2 }).map(p => p.map(r => r.id).join('')).join('|'), 'a|bc|d');
+    eq('parts: cols keep only those keys; none, nothing to send', JSON.stringify(A.uploadChunks([{ id: 'a', x: 1, raw: 't' }], { cols: ['id', 'raw'] }))
+        + '/' + A.uploadChunks([]).length, '[[{"id":"a","raw":"t"}]]/0');
     // "Bez války": alliances we were not at war with (the user: EG and CUL on 20.11.).
     const cul = (cas, s) => A.scopeFor({ typ: 'tyl', cas, cil_id: 176, cil_aliance: 'CUL' }, s);
     eq('listed alliance, no war known: a third', cul('2026-11-20 21:13:54', { bezValky: 'CUL od 20.11.2026' }).valka_xp, 1 / 3);

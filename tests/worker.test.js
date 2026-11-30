@@ -349,6 +349,29 @@ const atk = (id, extra = {}) => Object.assign({
         eq('an equally far one changes nothing', `${same.doplneno || 0}/${same.duplicates}`, '0/1');
     }
 
+    section('the whole store in parts: over 5 MB at once, under 1 MB per part (2026-11-30)');
+    {
+        const A = require('../attacks.js');
+        const env = makeEnv('pw');
+        const raw = 'Naší tankové brigádě se podařilo bleskovým úderem napadnout týl nepřátelské armády. '.repeat(8);
+        const recs = Array.from({ length: 6000 }, (_, i) => atk('big-' + i, { raw, prestiz_utocnik: null, hodnost_obrance: undefined, mistni: 'x' }));
+        ok('one body would be over the worker\'s 5 MB', Buffer.byteLength(JSON.stringify({ records: recs })) > 5 * 1024 * 1024);
+        const h = await (await call(env, 'GET', 'health')).json();
+        const parts = A.uploadChunks(recs, { cols: h.sloupce });
+        ok('every part under 1 MB', parts.every(p => Buffer.byteLength(JSON.stringify({ records: p })) < 1.05e6),
+            parts.map(p => Buffer.byteLength(JSON.stringify({ records: p }))).join(','));
+        eq('nothing lost, nothing doubled, order kept', parts.flat().map(r => r.id).join() === recs.map(r => r.id).join(), true);
+        eq('only the worker\'s columns, no empty values', ['mistni', 'prestiz_utocnik', 'hodnost_obrance'].some(k => k in parts[0][0]), false);
+        let added = 0, total = 0;
+        for (const p of parts) { const r = await (await call(env, 'POST', 'attacks', { records: p }, 'pw')).json(); added += r.added; total = r.total; }
+        eq('all stored', `${added}/${total}`, '6000/6000');
+        const row = (await (await call(env, 'GET', 'attacks?limit=1')).json()).records[0];
+        eq('a stored row keeps its text', row.raw, raw);
+        let dup = 0;
+        for (const p of parts) dup += (await (await call(env, 'POST', 'attacks', { records: p }, 'pw')).json()).duplicates;
+        eq('uploading again adds nothing', dup, 6000);
+    }
+
     section('wars: a database from before they existed');
     {
         // A worker instance creates missing tables once, so this needs its own.

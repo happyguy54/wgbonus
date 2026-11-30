@@ -1226,6 +1226,37 @@
         return list;
     }
 
+    /**
+     * Split records for upload. The worker refuses a body over 5 MB, and the
+     * whole store passed that on 2026-11-30 (6 MB with every column) - every
+     * upload sends everything. Each record keeps only `cols` (when given) and
+     * its non-empty values (the worker reads a missing value as null anyway);
+     * a part holds at most maxBytes of JSON (UTF-8) and maxCount records, a
+     * single larger record goes alone. Order is kept.
+     */
+    function uploadChunks(records, opts = {}) {
+        const maxBytes = opts.maxBytes || 1000000, maxCount = opts.maxCount || 1000;
+        const keep = Array.isArray(opts.cols) && opts.cols.length ? new Set(opts.cols) : null;
+        const enc = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+        const size = s => (enc ? enc.encode(s).length : unescape(encodeURIComponent(s)).length);
+        const parts = [];
+        let cur = [], bytes = 0;
+        (records || []).forEach(rec => {
+            if (!rec) return;
+            const slim = {};
+            Object.keys(rec).forEach(k => {
+                const v = rec[k];
+                if (v === null || v === undefined || k === 'vlozeno' || (keep && !keep.has(k))) return;
+                slim[k] = v;
+            });
+            const b = size(JSON.stringify(slim)) + 1;
+            if (cur.length && (bytes + b > maxBytes || cur.length >= maxCount)) { parts.push(cur); cur = []; bytes = 0; }
+            cur.push(slim); bytes += b;
+        });
+        if (cur.length) parts.push(cur);
+        return parts;
+    }
+
     /** True when the context lists the target's alliance as one we were not
      *  at war with at the time of the attack. */
     function outsideWar(rec, text) {
@@ -1944,6 +1975,7 @@
         mozekFor,
         parseBezValky,
         outsideWar,
+        uploadChunks,
         rankFor,
         RANKS,
         DEFENCE,
