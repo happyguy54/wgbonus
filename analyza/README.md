@@ -6,6 +6,28 @@ attacker and target within 30 minutes; a fit with a free multiplier per round)
 are what the findings below came from. `rows.json`, `attacks.json` and `konflikty.json` are not
 committed.
 
+## Both sides of one nálet round (2026-11-30)
+
+.ghost (#76, mozek) sent his 11 defence messages for #95's nálety on him,
+30.11. 16:23:54-16:30:19 (same seconds, same bases/fighters/bunkers). One
+formula fits both sides: c x (D + A/3) x exp(0.8x - x²/2) x (own/1M)^-1/3 x
+mozek, x = ln(opponent / own prestiž), D = the defender's loss, A = the
+attacker's. Attacker c 0.356 (0.32-0.40), defender c 0.350 (0.341-0.357).
+The defender is the clean meter: free weights give him own loss + 0.31 x
+the attacker's (sd 0.9 %); the old nálet defence shape "their + our" gives
+5.4 %, "their + our/4" 8.4 %. #95's XP over his: 1.06 1.08 1.11 0.98 0.92 0.97
+1.00 1.01 1.02 1.02 1.02 - attacker-side; the user's readiness was 98-100 %
+throughout (turns between raids, no jets bought, ~50k sent first, ~20k last).
+His fighters fell exactly x0.84 per raid from the 4th on (16 % cap); the
+first three took 12.4, 13.5, 14.8 % of ~19.8k - the three where #95 sat
+6-11 % above the meter.
+
+Not general: 664 stored noční defences fit "their + our/4" with the defence
+prestiž term (MAD 2.8 %) and the one formula at 30 %; noční attacks fit
+D + A/3 at 2.9 %, so in noční each side counts what it destroyed in full.
+The other 64 nálet defences fit the one formula only at 7.5 % (bases worth
+3). Next: a two-sided týl (and noční) round on .ghost.
+
 ## Outliers, "no war" and the týl decline (2026-11-30)
 
 Under the "(26.11)" presets 191 of the 601 new-age tactical attacks are off
