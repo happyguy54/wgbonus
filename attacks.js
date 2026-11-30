@@ -1199,6 +1199,44 @@
     }
 
     /**
+     * Alliances our side was NOT at war with, as typed in the page's context:
+     * "CUL od 20.11.2026, Django do 14.11.2026" - the same "od"/"do" dates as
+     * the mozek list, an entry without them for good. "-" = none.
+     * -> [{ tag, od?, do? }]
+     */
+    let bezValkyMemo = { text: null, list: [] };
+    function parseBezValky(text) {
+        const src = String(text || '');
+        if (bezValkyMemo.text === src) return bezValkyMemo.list;
+        const pad = n => String(n).padStart(2, '0');
+        const DATE = '(\\d{1,2})\\.\\s*(\\d{1,2})\\.\\s*(\\d{4})(?:\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?';
+        const when = m => `${m[3]}-${pad(m[2])}-${pad(m[1])} ${pad(m[4] || 0)}:${m[5] || '00'}` + (m[6] ? ':' + m[6] : '');
+        const list = [];
+        src.split(/[,;\n]+/).forEach(part => {
+            const tag = part.match(/^\s*(\S+)/);
+            if (!tag || tag[1] === '-' || /^(od|do)$/i.test(tag[1])) return;
+            const v = { tag: tag[1] };
+            const od = part.match(new RegExp('\\bod\\s*' + DATE, 'i'));
+            const until = part.match(new RegExp('\\bdo\\s*' + DATE, 'i'));
+            if (od) v.od = when(od);
+            if (until) v.do = when(until);
+            list.push(v);
+        });
+        bezValkyMemo = { text: src, list };
+        return list;
+    }
+
+    /** True when the context lists the target's alliance as one we were not
+     *  at war with at the time of the attack. */
+    function outsideWar(rec, text) {
+        if (!rec || !rec.cil_aliance) return false;
+        const cas = String(rec.cas || '');
+        const ali = String(rec.cil_aliance).toLowerCase();
+        return parseBezValky(text).some(v => v.tag.toLowerCase() === ali
+            && (!v.od || cas >= v.od) && (!v.do || cas < v.do));
+    }
+
+    /**
      * 1 when the attack fell into the first hour of full war - 12 to 13 hours
      * after a war between our alliance and the target's was declared or
      * refreshed (help: "V první hodině války (plných zisků) jsou zisky a
@@ -1244,14 +1282,17 @@
      *        0.32-0.46. The help says army experience is 3x higher in a war.
      *        (An attacker without an alliance on one without gets the
      *        just-declared level instead - not ours, so not handled.)
+     *        The same 1/3 for an alliance the context lists as not at war
+     *        with us (bezValky, parseBezValky) when no war with it is known:
+     *        EG had none with CUL on 20.11. (the user, 2026-11-27).
      */
-    function warXp(rec, valky) {
+    function warXp(rec, valky, bezValky) {
         if (rec && rec.cil_id && !rec.cil_aliance) return 1 / 3;
-        if (!rec || !rec.cas || !rec.cil_aliance || !valky || !valky.length) return 1;
+        if (!rec || !rec.cas || !rec.cil_aliance) return 1;
         const t = casDate(rec.cas);
         if (!t) return 1;
         let oldest = null;
-        valky.forEach(v => {
+        (valky || []).forEach(v => {
             if (v.proti !== rec.cil_aliance && v.ali !== rec.cil_aliance) return;
             const od = casDate(v.od);
             if (!od || od > t) return;
@@ -1260,6 +1301,7 @@
             if (oldest === null || h > oldest) oldest = h;
         });
         if (oldest !== null && oldest < 12) return 0.5;
+        if (oldest === null && outsideWar(rec, bezValky)) return 1 / 3;
         return firstFullWarHour(rec, valky) ? 1.1 : 1;
     }
 
@@ -1755,8 +1797,12 @@
         const wh = warHours(rec, s.valky);
         if (wh !== null) out.valka_hodin = wh;
         out.valka_prvni_hodina = firstFullWarHour(rec, s.valky);
-        // 0.5 in a just-declared war, 1.1 in the first full hour, else 1.
-        out.valka_xp = warXp(rec, s.valky);
+        // 0.5 in a just-declared war, 1.1 in the first full hour, 1/3 outside
+        // war (no alliance, or listed in the context's bezValky), else 1.
+        out.valka_xp = warXp(rec, s.valky, s.bezValky);
+        // 1 when the target has an alliance but neither a war with it nor
+        // "no war" is known - valka_xp then assumes war (1).
+        out.valka_neznama = rec.cil_aliance && wh === null && !outsideWar(rec, s.bezValky) ? 1 : 0;
 
         // Our defences (enemy attacks on us): our XP as the defender. Prestiž
         // is as stored: prestiz_utocnik = the enemy, prestiz_obrance = us.
@@ -1896,6 +1942,8 @@
         warXp,
         parseMozek,
         mozekFor,
+        parseBezValky,
+        outsideWar,
         rankFor,
         RANKS,
         DEFENCE,

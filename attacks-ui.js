@@ -75,6 +75,13 @@
         '47 do 14.11.2026, 48 do 14.11.2026, 83 do 14.11.2026, 118 od 3.10.2026 13:15 do 14.11.2026, 55 od 2.10.2026 6:47:15 do 14.11.2026, 44 od 5.10.2026 14:00 do 14.11.2026, 68 od 5.10.2026 14:00 do 14.11.2026, 52 od 7.10.2026 10:00 do 14.11.2026, 36 od 20.11.2026, 31 od 20.11.2026, 95 od 20.11.2026 21:26, 42 od 22.11.2026 17:43, 37 od 21.11.2026 11:10'];
     const mozekSetting = v => (!v || MOZEK_OLD.includes(v) ? MOZEK_EJZ : v);
 
+    /** Alliances our side was not at war with (×1/3 when no war with them is
+     *  known; attacks.js parseBezValky). EG and CUL on 20.11. (the user,
+     *  2026-11-27). An empty field means this list, "-" none. */
+    const BEZ_VALKY = 'CUL od 20.11.2026';
+    const BEZ_VALKY_OLD = [];
+    const bezValkySetting = v => (!v || BEZ_VALKY_OLD.includes(v) ? BEZ_VALKY : v);
+
     /** Player-supplied context the log does not carry. */
     let settings = {
         prestizUtocnik: 0,
@@ -82,6 +89,7 @@
         hodnostUtocnik: 0,
         hodnostObrance: 0,
         mozek: MOZEK_EJZ,
+        bezValky: BEZ_VALKY,
     };
 
     /** User equations, one per attack type (or '*' for all). */
@@ -245,6 +253,7 @@
         A.mergeValky(valky, [...((data.settings || {}).valky || []), ...(Array.isArray(data.valky) ? data.valky : [])]);
         settings.valky = valky;
         settings.mozek = mozekSetting(settings.mozek);
+        settings.bezValky = bezValkySetting(settings.bezValky);
         if (Array.isArray(data.equations)) equations = data.equations;
         if (Array.isArray(data.konflikty)) {
             const seen = new Set(konfliktRows.map(k => k.id));
@@ -334,7 +343,8 @@
         ['obrana_ztraty_nepritele', 'obrana: prestiž, kterou ztratil útočící nepřítel (z textu zprávy)'],
         ['odrazeno', 'obrana: 1 když jsme útok odrazili, jinak 0'],
         ['mozek_obrance', '1,25 když bránící země (u obrany my) měla Tajemství mozku, jinak 1'],
-        ['valka_xp', 'násobek zkušeností podle stavu války: 0,5 v právě vyhlášené válce (prvních 12 h), 1,1 v první hodině plné války, jinak 1'],
+        ['valka_xp', 'násobek zkušeností podle stavu války: 0,5 v právě vyhlášené válce (prvních 12 h), 1,1 v první hodině plné války, 1/3 mimo válku (cíl bez aliance, nebo aliance v Kontextu „Bez války“), jinak 1'],
+        ['valka_neznama', '1 když válka s aliancí cíle není známá ani v Kontextu „Bez války“ není - valka_xp pak počítá s válkou (1), jinak 0'],
         ['valka_hodin', 'hodin od začátku války s aliancí cíle (plná válka po 12 h, v její první hodině víc zkušeností)'],
         ['zabito_celkem', 'součet zabitých jednotek (bez mechů)'],
         ['zabito_mechove', 'zničení bránící mechové'],
@@ -1173,6 +1183,7 @@
             hodnostUtocnik: parseFloat(ui.hodnostU.value) || 0,
             hodnostObrance: parseFloat(ui.hodnostO.value) || 0,
             mozek: mozekSetting(ui.mozek.value.trim()),
+            bezValky: bezValkySetting(ui.bezValky.value.trim()),
         };
         writeLocal();
         renderAll();
@@ -1260,6 +1271,9 @@
                         <tr><td class="rname l"><label for="mozek">Tajemství mozku</label></td>
                             <td class="rdata r"><input id="mozek" type="text" class="formula-input"
                                 placeholder="${MOZEK_EJZ}"></td></tr>
+                        <tr><td class="rname l"><label for="bezValky">Bez války</label></td>
+                            <td class="rdata r"><input id="bezValky" type="text" class="formula-input"
+                                placeholder="${BEZ_VALKY}"></td></tr>
                     </table>
                     <p class="formula-hint">
                         Prestiž a hodnost platí pro záznamy, které vlastní nemají.
@@ -1269,6 +1283,9 @@
                         — ve vzorci proměnná <code>mozek</code> (1,25 / 1).
                         Poznáte ho podle týlu: nejmenší zisk je 150, s pokrokem 188.
                         Prázdné pole = známý stav EJZ, „-“ = nikdo.
+                        Bez války: aliance, se kterými naše strana válku neměla (např. „CUL od 20.11.2026“,
+                        „od“/„do“ jako u mozku) — útok na ně má třetinové zkušenosti (<code>valka_xp</code> 1/3),
+                        pokud válku s nimi neznáme. Známá válka má vždy přednost. Prázdné pole = výchozí seznam, „-“ = žádné.
                     </p>
                 </div>
             </div>
@@ -1415,6 +1432,7 @@
             hodnostU: document.getElementById('hodnostU'),
             hodnostO: document.getElementById('hodnostO'),
             mozek: document.getElementById('mozek'),
+            bezValky: document.getElementById('bezValky'),
             plotX: document.getElementById('plotX'),
             plotType: document.getElementById('plotType'),
             plotTarget: document.getElementById('plotTarget'),
@@ -1476,7 +1494,7 @@
             r.readAsText(file); ev.target.value = '';
         });
 
-        ['prestizU', 'prestizO', 'hodnostU', 'hodnostO', 'mozek']
+        ['prestizU', 'prestizO', 'hodnostU', 'hodnostO', 'mozek', 'bezValky']
             .forEach(k => ui[k].addEventListener('input', readSettings));
         document.getElementById('konfliktAdd').addEventListener('click', onKonflikty);
         document.getElementById('syncTest').addEventListener('click', async () => {
@@ -1715,6 +1733,7 @@
         ui.hodnostU.value = settings.hodnostUtocnik || '';
         ui.hodnostO.value = settings.hodnostObrance || '';
         ui.mozek.value = settings.mozek || '';
+        ui.bezValky.value = settings.bezValky || '';
     }
 
     async function init() {

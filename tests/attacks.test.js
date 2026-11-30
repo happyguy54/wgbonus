@@ -1089,6 +1089,23 @@ section('wars from the alliance page (p=aliance, Aktuální války)');
     eq('a target without an alliance: no war possible, a third', A.scopeFor({ typ: 'tyl', cas: '2026-11-20 21:23:52', cil_id: 50, cil_aliance: null }, { valky: w2 }).valka_xp, 1 / 3);
     eq('…with no wars typed in too', A.scopeFor({ typ: 'tyl', cas: '2026-11-20 21:23:52', cil_id: 50 }, {}).valka_xp, 1 / 3);
     eq('a record without a target stays at 1', A.scopeFor({ typ: 'tyl', cas: '2026-11-20 21:23:52' }, {}).valka_xp, 1);
+    // "Bez války": alliances we were not at war with (the user: EG and CUL on 20.11.).
+    const cul = (cas, s) => A.scopeFor({ typ: 'tyl', cas, cil_id: 176, cil_aliance: 'CUL' }, s);
+    eq('listed alliance, no war known: a third', cul('2026-11-20 21:13:54', { bezValky: 'CUL od 20.11.2026' }).valka_xp, 1 / 3);
+    eq('…tag case does not matter', cul('2026-11-20 21:13:54', { bezValky: 'cul' }).valka_xp, 1 / 3);
+    eq('…before its "od": 1', cul('2026-11-19 23:00:00', { bezValky: 'CUL od 20.11.2026' }).valka_xp, 1);
+    eq('…after its "do": 1', cul('2026-11-21 10:00:00', { bezValky: 'Django do 14.11.2026, CUL od 20.11.2026 do 21.11.2026 6:00' }).valka_xp, 1);
+    eq('…a known war always wins (full war 1, first hour 1.1)',
+        cul('2026-11-24 10:00:00', { bezValky: 'CUL', valky: [{ ali: 'EG', proti: 'CUL', od: '2026-11-22 12:00' }] }).valka_xp + '/'
+        + cul('2026-11-23 00:30:00', { bezValky: 'CUL', valky: [{ ali: 'EG', proti: 'CUL', od: '2026-11-22 12:00' }] }).valka_xp, '1/1.1');
+    eq('…"-" lists none', cul('2026-11-20 21:13:54', { bezValky: '-' }).valka_xp, 1);
+    eq('parse: tags with dots and stars, od/do with time',
+        JSON.stringify(A.parseBezValky('.B.I.S. od 1.10.2026 8:05, *MAFIE* do 5.10.2026; od 1.1.2026')),
+        JSON.stringify([{ tag: '.B.I.S.', od: '2026-10-01 08:05' }, { tag: '*MAFIE*', do: '2026-10-05 00:00' }]));
+    eq('unknown war state flagged: unlisted alliance 1, listed 0, known war 0, no alliance 0',
+        [cul('2026-11-20 21:13:54', {}).valka_neznama, cul('2026-11-20 21:13:54', { bezValky: 'CUL' }).valka_neznama,
+         cul('2026-11-24 10:00:00', { valky: [{ ali: 'EG', proti: 'CUL', od: '2026-11-22 12:00' }] }).valka_neznama,
+         A.scopeFor({ typ: 'tyl', cas: '2026-11-20 21:23:52', cil_id: 50 }, {}).valka_neznama].join(','), '1,0,0,0');
     eq('readiness drop as a variable', A.scopeFor({ typ: 'tyl', pripravenost_pokles: 7 }, {}).pripravenost_pokles + '/' + A.scopeFor({ typ: 'nocni' }, {}).pripravenost_pokles, '7/0');
     eq('no wars known: 0', A.scopeFor({ typ: 'nocni', cas: '2026-10-06 20:03:00', cil_aliance: 'YOZZEFY' }, {}).valka_prvni_hodina, 0);
 }

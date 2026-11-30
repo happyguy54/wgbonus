@@ -6,6 +6,44 @@ attacker and target within 30 minutes; a fit with a free multiplier per round)
 are what the findings below came from. `rows.json`, `attacks.json` and `konflikty.json` are not
 committed.
 
+## Outliers, "no war" and the týl decline (2026-11-30)
+
+Under the "(26.11)" presets 191 of the 601 new-age tactical attacks are off
+by more than 5 % (60 rounds): the prestiž-below-XP line 67, the týl decline
+inside rounds 75, loss mix 29 (nálet 19, lopsided noční 10), data 2, single
+attacks at 5-7 % 18. A refit (own losses 0.3, new constants) was refuted:
+its gain was a týl-constant shift, nothing out of sample. The only model
+change that never lost out of sample is the noční knee, strop(D, 2.5A, 0.25)
+\+ A/3 (189 -> 181 new, 181 -> 163 early); not applied, the user decides.
+
+**No war.** Kontext → **Bez války** lists alliances our side was not at war
+with ("CUL od 20.11.2026", od/do as in the mozek list; BEZ_VALKY in
+attacks-ui.js; empty = that list, "-" = none). With no war with them known,
+`valka_xp` is 1/3, as for a target without an alliance; a known war always
+wins. EG had no war with CUL (the user, 2026-11-27): #95 -> #176 on 20.11.
+21:13 goes 0.83 -> 1.00 (all eight at the 150 floor, mozek came at 21:26).
+`valka_neznama` = 1 flags an attack whose target alliance has neither a known
+war nor an entry; in the new age only #34's conquest on #38 at 10:15:24, in
+the minute HOLY's war with Outlogs ended.
+
+**Sesvačenost** is out for tactical XP: help 6.2.3 says "Sesvačenost nemá
+vliv na zkušenosti při taktických útocích".
+
+**Týl decline** (`node analyza/tyl-pripravenost.js`; steps = consecutive
+týl of one attacker on one target, no floor, not below the line): q falls
+2-3 % per attack when the attacker's prestiž is flat between them and ~0
+when it rises more than 1 % (turns played in between). The target's
+readiness does not drive it - the týl drops run 9, 7, 5, 4, 3, 2, 1 whoever
+sends them, yet #65 -> #89 on 22.11 falls evenly 0.87 -> 0.73 while the drops
+shrink 9 -> 1, #83 -> #113 on 5.10 stays at 0.90-0.92 while the target loses
+31 points (his prestiž +1.5 % before each attack), and an ally opening on a
+target others just hit starts at his usual level. Noční steps with flat
+prestiž: -0.5 %. Candidate: the attacker's own readiness (help 6.2.4: falls
+after each attack, more when more units go; +1-6 % per turn), perhaps through
+the attack bonus (the user's idea). The October note below (#83's týl XP
+"per point of readiness drop") read the same decline off the target's drops.
+Test: a round at ~90 % readiness, readiness and bonus noted before each attack.
+
 ## Rank rule: the user's (lead - 1) x 5 % in the presets (2026-11-26)
 
 The presets "(26.11)" use `hodnost_postih` = -(lead - 1) x 5 %, at most

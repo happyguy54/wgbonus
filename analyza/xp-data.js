@@ -21,11 +21,12 @@ const valky = (JSON.parse(fs.readFileSync(D('valky.json'))).records || [])
 A.mergeValky(valky, A.parseValky(fs.readFileSync(D('valky.txt'), 'utf8'), 2026));
 const ui = fs.readFileSync(path.join(__dirname, '..', 'attacks-ui.js'), 'utf8');
 const MOZEK = eval(ui.match(/const MOZEK_EJZ = ([^;]+);/)[1]);
+const BEZ_VALKY = eval(ui.match(/const BEZ_VALKY = ([^;]+);/)[1]);
 
 A.upgradeConquests(recs); A.markDefences(recs); A.markFailures(recs); A.fillTypes(recs);
 A.fillReadiness(recs); A.fillBunkers(recs); A.fillFailedLosses(recs); A.fillPreviousAgeAttacker(recs);
 A.applyKonflikty(recs, konf);
-const settings = { valky, mozek: MOZEK };
+const settings = { valky, mozek: MOZEK, bezValky: BEZ_VALKY };
 
 const T = c => new Date(String(c).replace(' ', 'T')).getTime();
 const NEW_AGE = '2026-11-14', LAST_AGE = '2026-09-30';
