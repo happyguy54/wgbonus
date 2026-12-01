@@ -1157,4 +1157,53 @@ section('sesvačenost from the žebříček (2026-11-26)');
     ok('nothing read near the attack: NaN, not 0', Number.isNaN(A.scopeFor(old, {}).sesvacenost_obrance));
 }
 
+section('XP before the attack against prestiž (2026-12-01)');
+{
+    // The collector's alliance page (exact "Zkušenosti", members) and žebříček
+    // for #95, as the user read them on 1.12.: 826 200 XP, prestiž 657 301.
+    const zeb = A.parseZebricek('### ALIANCE EG 2026-12-01 09:00:00\n'
+        + 'Pošta +_+sun+_+(#95) - happyguy\t826200\n'
+        + '1\tPošta +_+sun+_+(#95) - happyguy\t10479km2\t657301\t(9)\tRobo\n'
+        + '### ZEBRICEK 2026-12-01 09:00:00\n'
+        + '7 +_+sun+_+(#95) [EG] - happyguy (#1) 10 479km2 826k 657k (9) EG Robo');
+    eq('alliance figure + žebříček: a range of 800', `${zeb[95].lo}..${zeb[95].hi}`, '826200..826999');
+    const R = { 95: { lo: 100000, hi: 100800, at: '2026-12-01 09:00:00' } };
+    const mk = () => [
+        { id: 'a1', cas: '2026-12-01 08:00:00', typ: 'nalet', utocnik_id: 95, cil_id: 76, xp: 1000, prestiz_utocnik: 97000 },
+        { id: 'a2', cas: '2026-12-01 08:30:00', typ: 'nalet', utocnik_id: 95, cil_id: 76, xp: 2000, prestiz_utocnik: 99500 },
+        { id: 'd1', cas: '2026-12-01 08:40:00', typ: 'nocni', druh: 'obrana', utocnik_id: 9, cil_id: 95, xp: 300 },
+        { id: 'a3', cas: '2026-12-01 10:00:00', typ: 'nalet', utocnik_id: 95, cil_id: 76, xp: 5000, prestiz_utocnik: 99000 },
+        { id: 'x1', cas: '2026-12-01 08:10:00', typ: 'nocni', utocnik_id: 31, cil_id: 76, xp: 7000 },
+    ];
+    let recs = mk();
+    const res = A.applyXpPred(recs, [], R);
+    const by = id => recs.find(r => r.id === id);
+    eq('the middle of the reading minus his gains from the attack on (defences too)',
+        `${by('a1').xp_utocnik} ${by('a2').xp_utocnik}`, `${100400 - 3300} ${100400 - 2300}`);
+    eq('hours to the reading', `${by('a1').xp_utocnik_h}/${by('a2').xp_utocnik_h}`, '1/0.5');
+    eq('an attack after the reading, another attacker, a defence: nothing',
+        [by('a3').xp_utocnik, by('x1').xp_utocnik, by('d1').xp_utocnik].join(','), ',,');
+    eq('counted', res.utocnik, 2);
+    const s1 = A.scopeFor(by('a1'), {}), s2 = A.scopeFor(by('a2'), {});
+    eq('marze and pod_carou', `${s1.marze}/${s1.pod_carou} ${s2.marze}/${s2.pod_carou}`, '-100/1 1400/0');
+    ok('no reading: NaN', Number.isNaN(A.scopeFor(by('a3'), {}).marze) && Number.isNaN(A.scopeFor(by('a3'), {}).pod_carou));
+    recs = mk();
+    A.applyXpPred(recs, [{ utocnik_id: 95, cas: '2026-12-01 08:00:00', xp: 1000 }, { utocnik_id: 95, cas: '2026-12-01 08:30:00', xp: 2000 },
+        { utocnik_id: 95, cas: '2026-12-01 08:40:00', xp: 300 }, { utocnik_id: 95, cas: '2026-12-01 08:50:00', xp: 50 }], R);
+    eq('archive rows reaching back to the attack win (a spy gain the store lacks)', by('a1').xp_utocnik, 100400 - 3350);
+    recs = mk();
+    A.applyXpPred(recs, [], { 95: { lo: 1600000, hi: 1600500, at: '2026-12-01 09:00:00' } });
+    eq('from hodnost 12 a defence adds nothing', by('a1').xp_utocnik, 1600250 - 3000);
+    recs = mk();
+    A.applyXpPred(recs, [], { 95: { lo: 600000, hi: 849999, at: '2026-12-01 09:00:00' } });
+    eq('a reading wider than 2 000: nothing', by('a1').xp_utocnik, undefined);
+    recs = mk();
+    A.applyXpPred(recs, [], { 95: { lo: 100000, hi: 100800, at: '2026-12-04 09:00:00' } });
+    eq('a reading more than 72 h later: nothing', by('a1').xp_utocnik, undefined);
+    recs = mk();
+    A.applyXpPred(recs, [], R);
+    A.applyXpPred(recs, [], { 95: { lo: 200000, hi: 200800, at: '2026-12-01 14:00:00' } });
+    eq('a farther reading does not replace a closer one', by('a2').xp_utocnik, 100400 - 2300);
+}
+
 process.exit(done() ? 1 : 0);

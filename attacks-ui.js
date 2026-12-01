@@ -339,6 +339,10 @@
         ['sesvacenost_obrance', 'sesvačenost napadené země v % (žebříček), z odečtu nejblíž útoku (do 12 h), jinak prázdné'],
         ['sesvacenost_utocnik_h', 'kolik hodin po útoku byla sesvačenost útočníka odečtena (záporné = před útokem)'],
         ['sesvacenost_obrance_h', 'kolik hodin po útoku byla sesvačenost cíle odečtena (záporné = před útokem)'],
+        ['xp_utocnik', 'zkušenosti útočníka těsně před útokem: přesný odečet (aliance „Zkušenosti“ + žebříček, sběrač) minus vše získané od útoku do odečtu; jinak prázdné'],
+        ['xp_utocnik_h', 'kolik hodin po útoku byly zkušenosti útočníka odečteny'],
+        ['marze', 'prestiž útočníka minus jeho zkušenosti před útokem (záporné = zkušenosti nad prestiží); bez odečtu prázdné'],
+        ['pod_carou', '1 když měl útočník před útokem víc zkušeností než prestiže, 0 když méně; bez odečtu prázdné'],
         ['valka_prvni_hodina', '1 v první hodině plné války (12-13 h po vyhlášení nebo obnovení války mezi naší aliancí a aliancí cíle, ať ji vyhlásil kdokoli), jinak 0 - zkušenosti +10 %'],
         ['obrana', '1 u naší obrany (útok nepřítele na nás), jinak 0'],
         ['obrana_nase_ztraty', 'obrana: prestiž, kterou jsme ztratili (z textu zprávy)'],
@@ -901,11 +905,13 @@
         if (Object.keys(zebLog).length) {
             const res = A.applyHodnost(store.records, xpLog, zebLog);
             const ses = A.applySesvacenost(store.records, sesLog);
+            const pred = A.applyXpPred(store.records, xpLog, zebLog);
             if (Object.keys(zeb).length || res.utocnik || res.obrance) {
                 bits.push(`žebříček: ${Object.keys(zebLog).length} zemí, hodnost útočníka jistě u ${res.utocnik}`
                     + `, obránce u ${res.obrance}`
                     + (res.odhad ? `, ${res.odhad}× jen odhad (blízko hranice hodnosti, ve fitu váha 0,2)` : '')
-                    + (ses.utocnik + ses.obrance ? `, sesvačenost u ${ses.utocnik}× útočníka a ${ses.obrance}× cíle (odečet do 12 h od útoku)` : ''));
+                    + (ses.utocnik + ses.obrance ? `, sesvačenost u ${ses.utocnik}× útočníka a ${ses.obrance}× cíle (odečet do 12 h od útoku)` : '')
+                    + (pred.utocnik ? `, zkušenosti útočníka před útokem u ${pred.utocnik} útoků (proměnné xp_utocnik, marze, pod_carou)` : ''));
             }
         }
 
@@ -1042,7 +1048,7 @@
             // With an archive and žebříček pasted in this session, records that
             // arrive now get their hodnost too - the order of paste and
             // download does not matter.
-            if (Object.keys(zebLog).length) { A.applyHodnost(store.records, xpLog, zebLog); A.applySesvacenost(store.records, sesLog); }
+            if (Object.keys(zebLog).length) { A.applyHodnost(store.records, xpLog, zebLog); A.applySesvacenost(store.records, sesLog); A.applyXpPred(store.records, xpLog, zebLog); }
 
             let konfNote = '';
             try {
@@ -1130,6 +1136,10 @@
                 && store.records.some(r => r.sesvacenost_obrance != null || r.sesvacenost_utocnik != null)) {
                 // Not a loss of anything else: the worker just drops these fields.
                 stale = ' Sesvačenost tento worker neukládá — nasaďte nový worker/wgbonus-worker.js a nahrajte znovu.';
+            } else if (!cols.includes('xp_utocnik') && store.records.some(r => r.xp_utocnik != null)) {
+                // Not a loss of anything else: the worker just drops these fields.
+                stale = ' Zkušenosti útočníka před útokem (xp_utocnik) tento worker neukládá — nasaďte nový'
+                    + ' worker/wgbonus-worker.js a nahrajte znovu.';
             }
             const atk = await postChunked('attacks', records, cols);
             let konfNote = '';

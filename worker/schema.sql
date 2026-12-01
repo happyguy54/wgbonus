@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS attacks (
   sesvacenost_utocnik_h REAL,
   sesvacenost_obrance   REAL,
   sesvacenost_obrance_h REAL,
+  xp_utocnik       REAL,
+  xp_utocnik_h     REAL,
   raw              TEXT,
   vlozeno          TEXT
 );

@@ -437,7 +437,8 @@
     function upgradeConquests(records) {
         const KEEP = ['id', 'utocnik_id', 'utocnik_zeme', 'utocnik_hrac', 'prestiz_utocnik', 'prestiz_obrance',
             'hodnost_utocnik', 'hodnost_obrance', 'hodnost_utocnik_jiste', 'hodnost_obrance_jiste',
-            'sesvacenost_utocnik', 'sesvacenost_utocnik_h', 'sesvacenost_obrance', 'sesvacenost_obrance_h', 'vlozeno'];
+            'sesvacenost_utocnik', 'sesvacenost_utocnik_h', 'sesvacenost_obrance', 'sesvacenost_obrance_h',
+            'xp_utocnik', 'xp_utocnik_h', 'vlozeno'];
         let n = 0;
         (records || []).forEach(rec => {
             if (rec.druh !== 'dobyvani' || !rec.raw) return;
@@ -1695,6 +1696,62 @@
         return res;
     }
 
+    /**
+     * The attacker's rank experience just before each attack: an exact
+     * reading (the alliance's "Zkušenosti" with the žebříček, parseZebricek;
+     * a range of at most `presnost`) taken after the attack, minus everything
+     * he gained from the attack on. The gains are his archive rows
+     * (xpEvents) when they reach back to the attack, else the store's own
+     * records of him - attacks, conquests, defences and help (a defence
+     * brings nothing from hodnost 12 on). Only a reading within `okno` hours
+     * is used, and a closer one replaces a farther one. Writes `xp_utocnik`
+     * (the middle of the range) and `xp_utocnik_h` (hours from the attack to
+     * the reading). The page compares it with the attacker's prestiž
+     * (`marze`, `pod_carou`): #95's nálety on #76 on 30.11. drop the moment
+     * his XP passes his prestiž, between +10.4k and -6.7k (2026-12-01).
+     * Returns { utocnik } - values written.
+     */
+    function applyXpPred(records, xpEvents, zebricek, opts) {
+        const o = Object.assign({ okno: 72, presnost: 2000 }, opts || {});
+        const all = records || [];
+        const empty = v => v === null || v === undefined || v === '';
+        const defence = r => r && (r.druh === 'obrana' || r.druh === 'pomoc');
+        const defKeys = new Set(all.filter(defence).map(r => `${r.cil_id}|${r.cas}|${r.xp}`));
+        const byAlly = new Map();
+        (xpEvents || []).forEach(e => {
+            const k = Number(e.utocnik_id);
+            if (!byAlly.has(k)) byAlly.set(k, []);
+            byAlly.get(k).push(e);
+        });
+        const res = { utocnik: 0 };
+        all.filter(isAttack).forEach(rec => {
+            const id = Number(rec.utocnik_id);
+            const z = id && zebricek ? zebricek[id] : null;
+            if (!z || !z.at || !rec.cas || !Number.isFinite(z.lo) || !Number.isFinite(z.hi) || z.hi - z.lo > o.presnost) return;
+            const t = casDate(rec.cas), at = casDate(z.at);
+            if (!t || !at) return;
+            const h = Math.round((at - t) / 360e3) / 10;
+            if (h < 0 || h > o.okno) return;
+            const big = z.lo >= rankMin(12);
+            let events = byAlly.get(id) || [];
+            if (!events.some(e => e.cas === rec.cas && Number(e.xp) === Number(rec.xp))) {
+                events = all.filter(r => r && r.cas && Number(r.xp) > 0
+                    && (defence(r) ? Number(r.cil_id) === id : (isAttack(r) || r.druh === 'dobyvani') && Number(r.utocnik_id) === id))
+                    .map(r => ({ cas: r.cas, xp: Number(r.xp), obrana: defence(r) }));
+            }
+            const sum = events
+                .filter(e => e.cas >= rec.cas && e.cas <= z.at
+                    && !(big && (e.obrana || defKeys.has(`${id}|${e.cas}|${e.xp}`))))
+                .reduce((a, e) => a + Number(e.xp), 0);
+            const hadH = Number(rec.xp_utocnik_h);
+            if (!empty(rec.xp_utocnik) && !empty(rec.xp_utocnik_h) && Number.isFinite(hadH) && Math.abs(hadH) <= Math.abs(h)) return;
+            rec.xp_utocnik = Math.round((z.lo + z.hi) / 2 - sum);
+            rec.xp_utocnik_h = h;
+            res.utocnik++;
+        });
+        return res;
+    }
+
     /** True when `cas` lies within `hours` before `at` (both "YYYY-MM-DD HH:MM:SS"). */
     function inWindow(cas, at, hours) {
         const a = casDate(cas), b = casDate(at);
@@ -1773,10 +1830,19 @@
         out.pripravenost_pokles = Number(rec.pripravenost_pokles) || 0;
         // Sesvačenost (%) of the attacker and of the target near the attack,
         // with the hours to that žebříček reading; NaN when none was read close.
-        ['sesvacenost_utocnik', 'sesvacenost_obrance', 'sesvacenost_utocnik_h', 'sesvacenost_obrance_h'].forEach(k => {
+        ['sesvacenost_utocnik', 'sesvacenost_obrance', 'sesvacenost_utocnik_h', 'sesvacenost_obrance_h',
+         'xp_utocnik', 'xp_utocnik_h'].forEach(k => {
             const v = rec[k];
             out[k] = v === null || v === undefined || v === '' ? NaN : Number(v);
         });
+        // The attacker's own prestiž against his XP just before the attack
+        // (applyXpPred); NaN without either. pod_carou = 1 once XP is higher.
+        {
+            const pa = rec.prestiz_utocnik === null || rec.prestiz_utocnik === undefined || rec.prestiz_utocnik === ''
+                ? NaN : Number(rec.prestiz_utocnik);
+            out.marze = pa - out.xp_utocnik;
+            out.pod_carou = Number.isFinite(out.marze) ? (out.marze < 0 ? 1 : 0) : NaN;
+        }
 
         const P = (s.prestigeValues && typeof s.prestigeValues === 'object')
             ? s.prestigeValues : PRESTIGE_VALUES;
@@ -1952,6 +2018,7 @@
         parseZebricek,
         applyHodnost,
         applySesvacenost,
+        applyXpPred,
         parseOther,
         isAttack,
         upgradeConquests,

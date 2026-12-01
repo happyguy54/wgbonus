@@ -6,6 +6,27 @@ attacker and target within 30 minutes; a fit with a free multiplier per round)
 are what the findings below came from. `rows.json`, `attacks.json` and `konflikty.json` are not
 committed.
 
+## The prestiž line, read exactly (2026-12-01)
+
+The user's alliance "Zkušenosti" figure is his total XP this age (in EG all
+age): 826 200 after the 1.12. round, nothing gained since (prestiž fell to
+657 301 from selling army). Working back through every stored gain, his XP
+before each of the 23 nálety on #76 against his konflikty prestiž:
++54.1k, +27.0k, +10.4k (q 1.05, 1.06, 1.10), then -6.7k, -11.4k ... -58k
+(0.96, 0.90, 0.94-0.98), and the 1.12. round -40k to -136k (0.86-0.97). The
+drop falls exactly at the crossing, at equal raid size, with .ghost's side
+flat. The opening raids of the two rounds are the same battle (D ~9.5k,
+A ~31k, same pd/pa, readiness 98-100 %): 14 091 vs 12 218, ~0.85.
+
+The page now works this out per attack: `applyXpPred` (attacks.js) takes an
+exact reading (alliance figure + žebříček, range <= 2 000, from the collector)
+within 72 h after the attack and subtracts the attacker's gains since (archive
+rows, else the store's records; defences not from hodnost 12) -> `xp_utocnik`,
+`xp_utocnik_h`; scope variables `marze` (prestiž - XP) and `pod_carou`. The
+worker keeps the closer reading (columns added 2026-12-01). The presets do not
+use it yet. Caveat: the alliance figure is the total only for a country that
+has been in the alliance all age.
+
 ## Both sides of one nálet round (2026-11-30)
 
 .ghost (#76, mozek) sent his 11 defence messages for #95's nálety on him,

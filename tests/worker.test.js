@@ -349,6 +349,24 @@ const atk = (id, extra = {}) => Object.assign({
         eq('an equally far one changes nothing', `${same.doplneno || 0}/${same.duplicates}`, '0/1');
     }
 
+    section('XP before the attack: a closer reading replaces a farther one (2026-12-01)');
+    {
+        const env = makeEnv('pw');
+        const h = await (await call(env, 'GET', 'health')).json();
+        ok('health lists the columns', h.sloupce.includes('xp_utocnik') && h.sloupce.includes('xp_utocnik_h'));
+        await call(env, 'POST', 'attacks', { records: [atk('xp-1'), atk('xp-2', { xp_utocnik: 651690, xp_utocnik_h: 16.5 })] }, 'pw');
+        const up = await (await call(env, 'POST', 'attacks', { records: [
+            atk('xp-1', { xp_utocnik: 638597, xp_utocnik_h: 40 }),
+            atk('xp-2', { xp_utocnik: 650000, xp_utocnik_h: 2 }),
+        ] }, 'pw')).json();
+        eq('both took it', up.doplneno, 2);
+        await call(env, 'POST', 'attacks', { records: [atk('xp-2', { xp_utocnik: 1, xp_utocnik_h: 30 })] }, 'pw');
+        const rows = (await (await call(env, 'GET', 'attacks')).json()).records;
+        eq('an empty one is filled, a closer one replaces, a farther one does not',
+            rows.filter(r => r.id.startsWith('xp-')).sort((a, b) => a.id.localeCompare(b.id)).map(r => `${r.xp_utocnik}/${r.xp_utocnik_h}`).join(' '),
+            '638597/40 650000/2');
+    }
+
     section('the whole store in parts: over 5 MB at once, under 1 MB per part (2026-11-30)');
     {
         const A = require('../attacks.js');

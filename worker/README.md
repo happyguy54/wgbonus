@@ -87,6 +87,9 @@ stejným `id`; odpověď to hlásí jako `doplneno`. A válka uložená ještě 
 konce dostane konec, jakmile ho někdo nahraje. Sesvačenost útočníka a cíle
 (`sesvacenost_utocnik`, `sesvacenost_obrance` z žebříčku, s `_h` = kolik hodin
 po útoku byla odečtena) se doplní, a odečet bližší útoku nahradí vzdálenější.
+Stejně tak zkušenosti útočníka těsně před útokem (`xp_utocnik`, `xp_utocnik_h`;
+přesný odečet z aliance a žebříčku minus zisky od útoku), od 2026-12-01 —
+starší worker je nezná, je potřeba nasadit nový.
 
 Zápis probíhá přes `INSERT OR IGNORE` v jedné transakci, takže ani dvě
 současná nahrání se navzájem nepřepíšou ani neztratí.

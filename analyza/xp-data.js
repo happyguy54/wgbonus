@@ -122,6 +122,7 @@ recs.filter(A.isAttack).forEach(r => {
         // sesvačenost (%) of attacker and target from the žebříček, hours to that reading
         sesU: r.sesvacenost_utocnik ?? null, sesUh: r.sesvacenost_utocnik_h ?? null,
         sesD: r.sesvacenost_obrance ?? null, sesDh: r.sesvacenost_obrance_h ?? null,
+        xpU: r.xp_utocnik ?? null, xpUh: r.xp_utocnik_h ?? null,
         floorHit, raw: r.raw || '',
     };
     row.trusted = ['new', 'early', 'ghost'].includes(grp) && TACTICAL.includes(r.typ) && row.uspech === 1
