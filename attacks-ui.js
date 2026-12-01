@@ -124,7 +124,11 @@
     const ownOnly = () => !ui.plotOwnOnly || ui.plotOwnOnly.checked;
     // ...and leaves out attacks whose guessed hodnost could change the rank
     // penalty (A.rankUnsure): those ranks are known to be off too often.
-    const forAnalysis = rec => !ownOnly() || (rec.druh === 'obrana'
+    // A record without its time is left out too: no war state, mozek or
+    // reading can apply to it. The 8 nálety on #38 [UTOPSE] from the first
+    // sample (attacks.default.json, typed prestiž 1.6M/1.8M) sat at ~1.4x the
+    // nálet preset on the plot (2026-12-01).
+    const forAnalysis = rec => !ownOnly() || !!rec.cas && (rec.druh === 'obrana'
         ? !!(rec.prestiz_utocnik && rec.prestiz_obrance)      // defences: prestiž is enough
         : (!!A.scopeFor(rec, settings).vlastni_hodnoty && !A.rankUnsure(rec)));
     // The chart shows our attacks (our XP as the attacker) or our defences
