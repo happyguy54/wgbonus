@@ -1836,12 +1836,17 @@
             out[k] = v === null || v === undefined || v === '' ? NaN : Number(v);
         });
         // The attacker's own prestiž against his XP just before the attack
-        // (applyXpPred); NaN without either. pod_carou = 1 once XP is higher.
+        // (applyXpPred); NaN without either. pod_carou = 1 once XP is higher,
+        // else 0 - also when unknown (marze_znama = 0), so a formula using it
+        // keeps every attack: the engine drops a point whose variable has no
+        // value, and with only a few attacks read the plot lost most rounds
+        // (the user, 2026-12-01).
         {
             const pa = rec.prestiz_utocnik === null || rec.prestiz_utocnik === undefined || rec.prestiz_utocnik === ''
                 ? NaN : Number(rec.prestiz_utocnik);
             out.marze = pa - out.xp_utocnik;
-            out.pod_carou = Number.isFinite(out.marze) ? (out.marze < 0 ? 1 : 0) : NaN;
+            out.marze_znama = Number.isFinite(out.marze) ? 1 : 0;
+            out.pod_carou = out.marze_znama && out.marze < 0 ? 1 : 0;
         }
 
         const P = (s.prestigeValues && typeof s.prestigeValues === 'object')

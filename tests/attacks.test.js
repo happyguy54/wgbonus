@@ -1186,7 +1186,9 @@ section('XP before the attack against prestiž (2026-12-01)');
     eq('counted', res.utocnik, 2);
     const s1 = A.scopeFor(by('a1'), {}), s2 = A.scopeFor(by('a2'), {});
     eq('marze and pod_carou', `${s1.marze}/${s1.pod_carou} ${s2.marze}/${s2.pod_carou}`, '-100/1 1400/0');
-    ok('no reading: NaN', Number.isNaN(A.scopeFor(by('a3'), {}).marze) && Number.isNaN(A.scopeFor(by('a3'), {}).pod_carou));
+    const s3 = A.scopeFor(by('a3'), {});
+    ok('no reading: marze NaN, pod_carou 0 (a formula keeps the attack), marze_znama 0',
+        Number.isNaN(s3.marze) && s3.pod_carou === 0 && s3.marze_znama === 0 && s1.marze_znama === 1);
     recs = mk();
     A.applyXpPred(recs, [{ utocnik_id: 95, cas: '2026-12-01 08:00:00', xp: 1000 }, { utocnik_id: 95, cas: '2026-12-01 08:30:00', xp: 2000 },
         { utocnik_id: 95, cas: '2026-12-01 08:40:00', xp: 300 }, { utocnik_id: 95, cas: '2026-12-01 08:50:00', xp: 50 }], R);
