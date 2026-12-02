@@ -810,6 +810,18 @@ section('several attacks in one minute: each gets its own konflikty row');
     const res2 = A.applyKonflikty(two, rows.slice(0, 3));
     ok('rows that cannot be paired give no prestiž', two.every(x => x.prestiz_utocnik === undefined));
     eq('and are counted as unclear', res2.ambiguous, 2);
+
+    // #31's noční on #133, 24.11. 16:12 (2026-12-02): the rows carry each raid's
+    // bases and unit total; in order the 138-base raid took the 121-base row.
+    const n31 = (cas, zak, units) => ({ cas: '2026-11-24 ' + cas, utocnik_id: 31, cil_id: 133, typ: 'nocni', zakladny: zak, zabito_celkem: units, xp: 1 });
+    const r31 = (zak, units, pu, po) => ({ cas: '2026-11-24 16:12', utocnik_id: 31, obrance_id: 133, typ: 'nocni', zakladny: zak, jednotky: units, prestiz_utocnik: pu * 1000, prestiz_obrance: po * 1000 });
+    const raids = [n31('16:12:19', 138, 5923), n31('16:12:43', 121, 6175), n31('16:12:49', 107, 6791), n31('16:12:55', 94, 5820)];
+    A.applyKonflikty(raids, [r31(138, 5923, 555, 585), r31(121, 6175, 552, 600), r31(107, 6791, 553, 581), r31(94, 5820, 553, 561)]);
+    eq('same minute: each raid gets the row with its own bases and units',
+        raids.map(x => `${x.prestiz_utocnik / 1000}/${x.prestiz_obrance / 1000}`).join(' '), '555/585 552/600 553/581 553/561');
+    const half = [n31('16:12:19', 138, 5923), n31('16:12:43', 121, 9999)];
+    A.applyKonflikty(half, [r31(138, 5923, 555, 585), r31(121, 6175, 552, 600)]);
+    eq('…not every raid finds its row: in order, as before', half.map(x => x.prestiz_obrance / 1000).join(' '), '600 585');
 }
 
 section('a conquest valued for analysis, and conquests stored unread upgraded');

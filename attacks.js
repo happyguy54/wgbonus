@@ -1083,8 +1083,26 @@
             if (list.length !== recs.length && !same) {
                 ambiguous += recs.length; unmatched += recs.length; return;
             }
+            // Several attacks in one minute: the row whose bases and unit total
+            // are the attack's own is its row, whatever the order. In order,
+            // #31's 138-base noční on #133 (24.11. 16:12:19) took the 121-base
+            // raid's prestiž and the other way round. Only when every attack
+            // finds its own row; otherwise in order, as before.
+            const units = (z, n) => (z === null || z === undefined || z === '' || n === null || n === undefined || n === '')
+                ? null : `${Number(z)}|${Number(n)}`;
+            let own = null;
+            if (list.length === recs.length && recs.length > 1) {
+                const free = list.slice();
+                own = new Map();
+                for (const rec of recs) {
+                    const k = units(rec.zakladny, rec.zabito_celkem);
+                    const at = k === null ? -1 : free.findIndex(r => units(r.zakladny, r.jednotky) === k);
+                    if (at < 0) { own = null; break; }
+                    own.set(rec, free.splice(at, 1)[0]);
+                }
+            }
             recs.slice().sort((a, b) => String(a.cas).localeCompare(String(b.cas))).forEach((rec, i) => {
-                const hit = list.length === recs.length ? list[i] : list[0];
+                const hit = own ? own.get(rec) : list.length === recs.length ? list[i] : list[0];
                 if (hit.prestiz_utocnik) rec.prestiz_utocnik = hit.prestiz_utocnik;
                 if (hit.prestiz_obrance) rec.prestiz_obrance = hit.prestiz_obrance;
                 matched++;

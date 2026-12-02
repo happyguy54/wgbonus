@@ -29,16 +29,26 @@ const helpRank = row => 1 + Math.min(0, row.hb || 0) / 100;
 // at most 20 %, from attacker rank 5 (attacks.js rankPenalty). helpRank above is
 // the help's literal rule, kept for comparison.
 const presetRank = row => (row.hu >= 5 && row.hu - row.hd > 1) ? 1 - Math.min(20, (row.hu - row.hd - 1) * 5) / 100 : 1;
+// The page's "(2.12)" presets: the 2.5x loss bend (the defender's lost
+// prestiž in full up to 2.5x ours, a quarter beyond) and, past the prestiž
+// line (exact reading, xpU), 15 % less (nálet 5 %), the lower of that and the
+// rank rule. o.v26 gives the "(26.11)" presets.
+const CUT = { nocni: 0.15, tyl: 0.15, partyzansky: 0.15, nalet: 0.05 };
+const pastLine = row => row.xpU != null && row.pa - row.xpU < 0 ? 1 : 0;
 function current(row, o = {}) {
     const c = (o.c || C24)[row.typ];
     if (!c) return null;
+    const D = o.v26 ? row.D : strop(row.D, 2.5 * row.A, 0.25);
     // A failed attack gets a quarter, as in the page's presets (NEUSPECH);
     // without it every failure reads ~0.25 in listings that keep them.
-    let x = c * row.war * (row.uspech === 0 ? 0.25 : 1) * (row.D + row.A / 3) * prestiz24(row) * presetRank(row);
+    let x = c * row.war * (row.uspech === 0 ? 0.25 : 1) * (D + row.A / 3) * prestiz24(row) * presetRank(row);
     if (row.typ !== 'nocni') x = Math.max(150, x);
     x *= row.mozek;
-    return o.noCap ? x : strop(x);
+    x = o.noCap ? x : strop(x);
+    if (!o.v26) x *= Math.min(1, (1 - (CUT[row.typ] || 0) * pastLine(row)) / presetRank(row));
+    return x;
 }
+const current26 = (row, o = {}) => current(row, Object.assign({}, o, { v26: true }));
 
 const trusted = (extra = () => true) => rows.filter(r => r.trusted && extra(r));
 const all = (extra = () => true) => rows.filter(r => TACTICAL.includes(r.typ) && extra(r));
@@ -98,4 +108,4 @@ function fit(set, model, p0, opts = {}) {
     return { p: res.x, m: evaluate(set, r => model(r, res.x), opts) };
 }
 
-module.exports = { rows, trusted, all, evaluate, report, fit, current, prestiz24, helpRank, presetRank, strop, unstrop, med, mad, C24, TACTICAL };
+module.exports = { rows, trusted, all, evaluate, report, fit, current, current26, pastLine, prestiz24, helpRank, presetRank, strop, unstrop, med, mad, C24, TACTICAL };

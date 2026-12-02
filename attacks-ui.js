@@ -61,7 +61,7 @@
         + '44 od 5.10.2026 14:00 do 14.11.2026, 68 od 5.10.2026 14:00 do 14.11.2026, '
         + '52 od 7.10.2026 10:00 do 14.11.2026, 36 od 20.11.2026, 31 od 20.11.2026, 95 od 20.11.2026 21:26, '
         + '42 od 22.11.2026 17:43, 37 od 21.11.2026 11:10, 70 od 23.11.2026 8:53, 65 od 24.11.2026 0:01, '
-        + '76 od 30.11.2026';
+        + '76 od 30.11.2026, 34 od 28.11.2026 13:00';
     /** Earlier defaults: a field still holding one of these was never edited
      *  by hand, so it follows the list above. */
     const MOZEK_OLD = ['47, 83, 118 od 3.10.2026 13:15, 55 od 2.10.2026 6:47:15',
@@ -74,7 +74,8 @@
         '47 do 14.11.2026, 48 do 14.11.2026, 83 do 14.11.2026, 118 od 3.10.2026 13:15 do 14.11.2026, 55 od 2.10.2026 6:47:15 do 14.11.2026, 44 od 5.10.2026 14:00 do 14.11.2026, 68 od 5.10.2026 14:00 do 14.11.2026, 52 od 7.10.2026 10:00 do 14.11.2026, 36 od 20.11.2026, 31 od 20.11.2026, 95 od 20.11.2026 21:26',
         '47 do 14.11.2026, 48 do 14.11.2026, 83 do 14.11.2026, 118 od 3.10.2026 13:15 do 14.11.2026, 55 od 2.10.2026 6:47:15 do 14.11.2026, 44 od 5.10.2026 14:00 do 14.11.2026, 68 od 5.10.2026 14:00 do 14.11.2026, 52 od 7.10.2026 10:00 do 14.11.2026, 36 od 20.11.2026, 31 od 20.11.2026, 95 od 20.11.2026 21:26, 42 od 22.11.2026 17:43, 37 od 23.11.2026 7:52',
         '47 do 14.11.2026, 48 do 14.11.2026, 83 do 14.11.2026, 118 od 3.10.2026 13:15 do 14.11.2026, 55 od 2.10.2026 6:47:15 do 14.11.2026, 44 od 5.10.2026 14:00 do 14.11.2026, 68 od 5.10.2026 14:00 do 14.11.2026, 52 od 7.10.2026 10:00 do 14.11.2026, 36 od 20.11.2026, 31 od 20.11.2026, 95 od 20.11.2026 21:26, 42 od 22.11.2026 17:43, 37 od 21.11.2026 11:10',
-        '47 do 14.11.2026, 48 do 14.11.2026, 83 do 14.11.2026, 118 od 3.10.2026 13:15 do 14.11.2026, 55 od 2.10.2026 6:47:15 do 14.11.2026, 44 od 5.10.2026 14:00 do 14.11.2026, 68 od 5.10.2026 14:00 do 14.11.2026, 52 od 7.10.2026 10:00 do 14.11.2026, 36 od 20.11.2026, 31 od 20.11.2026, 95 od 20.11.2026 21:26, 42 od 22.11.2026 17:43, 37 od 21.11.2026 11:10, 70 od 23.11.2026 8:53, 65 od 24.11.2026 0:01'];
+        '47 do 14.11.2026, 48 do 14.11.2026, 83 do 14.11.2026, 118 od 3.10.2026 13:15 do 14.11.2026, 55 od 2.10.2026 6:47:15 do 14.11.2026, 44 od 5.10.2026 14:00 do 14.11.2026, 68 od 5.10.2026 14:00 do 14.11.2026, 52 od 7.10.2026 10:00 do 14.11.2026, 36 od 20.11.2026, 31 od 20.11.2026, 95 od 20.11.2026 21:26, 42 od 22.11.2026 17:43, 37 od 21.11.2026 11:10, 70 od 23.11.2026 8:53, 65 od 24.11.2026 0:01',
+        '47 do 14.11.2026, 48 do 14.11.2026, 83 do 14.11.2026, 118 od 3.10.2026 13:15 do 14.11.2026, 55 od 2.10.2026 6:47:15 do 14.11.2026, 44 od 5.10.2026 14:00 do 14.11.2026, 68 od 5.10.2026 14:00 do 14.11.2026, 52 od 7.10.2026 10:00 do 14.11.2026, 36 od 20.11.2026, 31 od 20.11.2026, 95 od 20.11.2026 21:26, 42 od 22.11.2026 17:43, 37 od 21.11.2026 11:10, 70 od 23.11.2026 8:53, 65 od 24.11.2026 0:01, 76 od 30.11.2026'];
     const mozekSetting = v => (!v || MOZEK_OLD.includes(v) ? MOZEK_EJZ : v);
 
     /** Alliances our side was not at war with (×1/3 when no war with them is
@@ -1683,13 +1684,19 @@
         // Defender side: ratio enemy / us, flatter (0.6), our prestiž^-0.3.
         const POBRANA = 'exp(0.6 * ln(prestiz_utocnik / prestiz_obrance) - 0.5 * pow(ln(prestiz_utocnik / prestiz_obrance), 2))'
                       + ' * pow(prestiz_obrance / 1000000, -0.3)';
-        // TRIAL ONLY - not in the main presets: the defender's lost prestiž
-        // counting in full up to 2.5x our own and a quarter beyond. It fixes
-        // lopsided noční (killing 2.5-4x what they lost: 0.86-0.94 -> 0.99-1.00,
-        // in-round spread 3.75 -> 3.50 %), but rests on two attackers (#68, #31),
-        // does not improve the spread out of sample when refitted, and in the new
-        // age it only works together with a weaker rank penalty - open.
+        // The losses (since 2.12. in every preset): the defender's lost prestiž
+        // counts in full up to 2.5x our own and a quarter beyond, ours a third.
+        // It only ever bites in lopsided noční (killing 2.5-4x what they lost:
+        // 0.86-0.94 -> 0.99-1.00) and was never worse out of sample (new age
+        // >5 % off 189 -> 181, early last age 181 -> 163).
         const ZTRATY = '(strop(defense_prestiz, 2.5 * attack_prestiz, 0.25) + attack_prestiz / 3)';
+        // Past the prestiž line (2.12.): an attacker whose rank XP before the
+        // attack was above his prestiž (pod_carou = 1, needs a sběrač reading)
+        // gets 15 % less, nálet 5 % less - after the floor, and not on top of
+        // the rank rule: the lower of the two counts. Exact readings: noční
+        // 0.88, partisan 0.87 (4 and 2 attackers) and #95's týl floor 159 =
+        // 0.85 x 188; nálet 0.96 (big raids lower, small ones not cut - open).
+        const CARA = cut => `min(1, (1 - ${cut} * pod_carou) / ${HPOS})`;
         const PRES = (x, y) => `pow(prestiz_obrance / 100000, ${x}) / pow(prestiz_utocnik / 100000, ${y})`;
         // Pieces of the log-ratio presets below.
         const WAR2 = '(1 + valka_prvni_hodina / 10)';
@@ -1715,11 +1722,15 @@
             // follow his rank (#83: 0.82, 0.84, 0.88, 0.79 at ranks 13-16), and
             // the late spread only goes 19.2 -> 17.6 %. A free level per attacker
             // and day gives 10.1 %: the level belongs to the attacker on that day.
+            // 2.12.: + the 2.5x loss bend (ZTRATY) and the prestiž line (CARA).
+            ['noční tažení (2.12)', `strop(0.25 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS} * mozek) * ${CARA('0.15')}`],
+            ['týl (2.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
+            ['partyzánský (2.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
+            ['taktický nálet (2.12)', `strop(max(150, 0.36 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.05')}`],
+            ['vniknutí do bunkrů (2.12, předběžné)', `strop(max(150, 0.33 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
+            // The same before the 2.12. corrections, for comparison.
             ['noční tažení (26.11)', `strop(0.25 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS} * mozek)`],
-            ['týl (26.11)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS}) * mozek)`],
-            ['partyzánský (26.11)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS}) * mozek)`],
             ['taktický nálet (26.11)', `strop(max(150, 0.36 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS}) * mozek)`],
-            ['vniknutí do bunkrů (26.11, předběžné)', `strop(max(150, 0.33 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS}) * mozek)`],
             // Our XP as the DEFENDER (2026-11-25; chart "z našich obran"): a mirror
             // of the attacker formula - the enemy's losses count in full and ours
             // a quarter, the ratio is enemy/us with a flatter slope (0.6), the size
@@ -1729,7 +1740,6 @@
             // A repelled attack gives about 2.5x (provisional, 51 defences).
             ['obrana – noční, týl, partyzáni (25.11, předběžné)', `(obrana_ztraty_nepritele + obrana_nase_ztraty / 4) / 6 * ${POBRANA} * (1 + 1.5 * odrazeno) * mozek_obrance`],
             ['obrana – nálet (25.11, předběžné)', `(obrana_ztraty_nepritele + obrana_nase_ztraty) / 7 * ${POBRANA} * mozek_obrance`],
-            ['noční tažení – zlom ztrát 2,5× (zkušební)', `strop(0.25 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS} * mozek)`],
             ['noční tažení (prestiž, pd^0.65)', `29.7 * (1 + valka_prvni_hodina / 10) * (defense_prestiz + attack_lost) * pow(prestiz_obrance, 0.65) / prestiz_utocnik * ${HOD} * mozek`],
             ['týl (prestiž, pd^0.65)', `max(150, 37.2 * (1 + valka_prvni_hodina / 10) * (defense_prestiz + attack_prestiz / 3) * pow(prestiz_obrance, 0.65) / prestiz_utocnik * ${HOD}) * mozek`],
             ['partyzánský (prestiž, pd^0.65)', `max(150, 45.7 * (1 + valka_prvni_hodina / 10) * (defense_prestiz + 0.2 * attack_prestiz) * pow(prestiz_obrance, 0.65) / prestiz_utocnik * ${HOD}) * mozek`],

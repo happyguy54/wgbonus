@@ -6,6 +6,45 @@ attacker and target within 30 minutes; a fit with a free multiplier per round)
 are what the findings below came from. `rows.json`, `attacks.json` and `konflikty.json` are not
 committed.
 
+## Presets "(2.12)": the corrections, round numbers (2026-12-02)
+
+1. **The prestiž line**: past it (`pod_carou` = 1, an exact sběrač reading)
+   15 % less XP, nálet 5 % less; after the floor; not on top of the rank rule
+   - the lower of the two counts (`min(1, (1 - 0.15 pod_carou) / rank)`).
+   Exact readings past the line (194 attacks, 7 attackers): noční 0.88,
+   partisan 0.87, týl floors 159 = 0.85 x 188 (#95, 2.12.) and 152 = 0.81 x
+   188 (#42, 24.11.), nálet 0.96. Stacked with the rank rule they came out
+   1.035, the lower of the two 0.970 - the lower of the two centres noční
+   and partisan (1.007, 1.002). (prestiž/XP)^k does not fit (#95 k 0.28,
+   #42 k 1.1; spread 6.6-8.5 % against 4.2 % flat).
+2. **The 2.5x loss bend** in every preset (only bites in lopsided noční):
+   #31's openers on YOZZEFY 0.59-0.68 -> 0.93.
+3. **#34 has mozek** from 28.11. (týl floors 188 at 13:04; 1.02 without
+   it on 25.11. 19:42, nothing between): "34 od 28.11.2026 13:00".
+4. **Konflikty pairing**: several attacks in one minute take the row with
+   their own bases and unit total (#31 -> #133, 24.11. 16:12).
+
+Trusted, successful, new + early (1 200): within 5 % 61 -> 71 %, more than
+5 % off 472 -> 345, median 0.987 -> 1.000. New noční 64 -> 84 %, partisan
+42 -> 68 % (median 0.92 -> 1.00), týl 48 -> 51 %, nálet 52 -> 58 %; early
+noční 79 -> 88 %. Exact readings past the line 13 -> 69 %.
+
+Still not understood:
+- **How big the line cut is** - not one number: #42 0.81 vs #95 0.85 on
+  týl floors; #95's noční on #119 (2.12.) only ~0.94 the same evening his
+  týl floor gave 0.85; #65 noční 0.88-0.90. Nálet: big raids cut, small ones
+  not; the bend moves with prestiž (late age ~9k per 1M, #95 ~16k per 1M).
+- **The týl decline** inside rounds (-2-3 % per týl with the attacker's
+  prestiž flat, reset by turns): attacker-side, readiness the candidate.
+  New týl still only 51 % within 5 %.
+- **Nálet loss mix**: bunker-heavy raids high (1.12-1.19), partial raids,
+  declines inside rounds; early nálet 38 % within 5 %.
+- **Single highs/openers 5-7 %** with everything known (#119's noční on
+  #95: rank 8, 172k before the line, 1.07 with mozek).
+- **The defender's rule differs by type**: in nálet (.ghost) his own losses
+  count in full, in noční the attacker's.
+- **The late last age** (destroyed EJZ) sits lower still; no exact readings.
+
 ## The prestiž line, read exactly (2026-12-01)
 
 The user's alliance "Zkušenosti" figure is his total XP this age (in EG all
