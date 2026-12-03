@@ -1220,4 +1220,53 @@ section('XP before the attack against prestiž (2026-12-01)');
     eq('a farther reading does not replace a closer one', by('a2').xp_utocnik, 100400 - 2300);
 }
 
+section('XP before an attack from the moment of a rank-up');
+{
+    // #36 on 25.11.: rank 7 at 09:58:38, rank 8 (400 000) at 09:58:48, so
+    // before the second attack his XP was 400 000 plus at most the first
+    // attack's 5 000 - the middle is 402 500.
+    const at = (id, cas, xp, hu, extra) => Object.assign({ id, cas, typ: 'nocni', utocnik_id: 36, cil_id: 82, xp,
+        hodnost_utocnik: hu, hodnost_utocnik_jiste: hu ? 1 : null, prestiz_utocnik: 500000 }, extra || {});
+    const mk = () => [
+        at('r1', '2026-11-24 09:58:38', 5000, 7),
+        at('r2', '2026-11-24 09:58:48', 6000, 8),
+        { id: 'd1', cas: '2026-11-24 20:00:00', typ: 'nocni', druh: 'obrana', utocnik_id: 9, cil_id: 36, xp: 1500 },
+        at('r3', '2026-11-25 22:05:22', 10000, 8, { prestiz_utocnik: 412000 }),
+        at('r4', '2026-11-25 22:05:51', 7000, 8, { prestiz_utocnik: 405000 }),
+        at('r5', '2026-11-24 08:00:00', 2000, null),
+        at('r6', '2026-11-28 09:00:00', 2000, 8),
+        at('x1', '2026-11-25 22:00:00', 9000, 9, { utocnik_id: 31 }),
+    ];
+    let recs = mk();
+    const by = id => recs.find(r => r.id === id);
+    const res = A.applyXpFromRanks(recs);
+    eq('the rank threshold plus half the gap, then his gains (defences too) either way',
+        ['r1', 'r2', 'r3', 'r4', 'r5'].map(id => by(id).xp_utocnik_odhad).join(' '),
+        [402500 - 5000, 402500, 402500 + 6000 + 1500, 402500 + 6000 + 1500 + 10000, 402500 - 5000 - 2000].join(' '));
+    eq('hours to the moment (negative = it came before the attack)', `${by('r2').xp_utocnik_odhad_h} ${by('r3').xp_utocnik_odhad_h}`, '0 -36.1');
+    eq('more than 72 h away, or another attacker without a rank-up: nothing',
+        `${by('r6').xp_utocnik_odhad}|${by('x1').xp_utocnik_odhad}`, 'undefined|undefined');
+    eq('counted', res.utocnik, 5);
+    const s3 = A.scopeFor(by('r3'), {}), s4 = A.scopeFor(by('r4'), {});
+    eq('stands in for a reading: marze, pod_carou, xp_z_hodnosti',
+        `${s3.marze}/${s3.pod_carou}/${s3.xp_z_hodnosti} ${s4.marze}/${s4.pod_carou}`, `${412000 - 410000}/0/1 ${405000 - 420000}/1`);
+    recs = mk();
+    by('r3').xp_utocnik = 300000; by('r3').xp_utocnik_h = 2;
+    A.applyXpFromRanks(recs);
+    const s = A.scopeFor(by('r3'), {});
+    eq('a reading comes first', `${s.xp_utocnik}/${s.xp_z_hodnosti}`, '300000/0');
+    recs = mk();
+    by('r1').xp = 30000;
+    A.applyXpFromRanks(recs);
+    eq('a gap over 20 000 is too loose: nothing', by('r3').xp_utocnik_odhad, undefined);
+    recs = mk().concat([at('n1', '2026-11-26 10:00:00', 500, 2), at('n2', '2026-11-26 10:05:00', 500, 3)]);
+    A.applyXpFromRanks(recs);
+    ok('a new age (his rank falls) starts again: its own rank-up only', by('n1').xp_utocnik_odhad === 20000 - 250 && by('r4').xp_utocnik_odhad === 420000);
+    recs = mk();
+    A.applyXpFromRanks(recs);
+    recs.forEach(r => { if (r.id === 'r1') r.hodnost_utocnik = 8; });
+    A.applyXpFromRanks(recs);
+    eq('worked out again from scratch each time', by('r3').xp_utocnik_odhad, undefined);
+}
+
 process.exit(done() ? 1 : 0);

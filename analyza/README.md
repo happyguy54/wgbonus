@@ -6,6 +6,47 @@ attacker and target within 30 minutes; a fit with a free multiplier per round)
 are what the findings below came from. `rows.json`, `attacks.json` and `konflikty.json` are not
 committed.
 
+## XP before an attack from rank-ups; nálet past the line (2026-12-04)
+
+Off rounds were mostly past the prestiž line without anyone knowing: 994 of
+the 1 358 trusted new + early attacks had no XP-before reading (the field
+exists since 2.12., the readings are kept 72 h), so `pod_carou` was 0 for
+them. A rank is a threshold of XP, so where an ally's certain hodnost goes up
+by one between two attacks his XP passed that threshold in between
+(`applyXpFromRanks`, page and `xp-data.js`): threshold + half the gap, then
+the store's gains either way, within 72 h. Against the 440 attacks that also
+have a reading: median 1.1k lower, 438 on the same side of the line. Known
+XP-before 364 -> 1 357; past the line 94 -> 442.
+
+- #36 on 25.11. 21:58-22:06 (first full war hour on YOZZEFY and NATO):
+  past the line at 21:58 (XP 478k, prestiž 398k), before it at 22:05:22 and
+  22:05:45 (prestiž ran ahead to 522k), past it again from 22:05:51. q jumps
+  1.04 -> 0.87 exactly there; with the line every noční and týl of the round
+  is 0.90-1.04.
+- #31 on #88 23.11. (0.79), #42 and #70 partisans 24.-25.11. (0.79-0.92):
+  rank 8 means 400k+ XP against 270-380k prestiž - past the line; 0.93-1.03.
+- Within 5 %: 67.5 % -> 70.0 % (noční 83 -> 85, týl 55 -> 59, partisan
+  61 -> 70), nálet 28 -> 17.
+
+Per type past the line with the 15 % cut (median q, anchors included):
+noční 1.00-1.05 for every player, týl 0.92-1.02, partisan 1.03-1.08 (cut
+~10 %), nálet 1.137 (#83 last age, 16), 1.145 (#36, 8), 1.134 (#95, 37),
+0.948 (#65, 6 small raids) - a cut of only ~4 %. In the same round as noční
+and týl too: #95 on #152 3.12. (noční 1.01-1.02, týl 1.00, nálet 1.11-1.16)
+and #36 on #82 25.11. The per-player cuts read on 3.12. came from 94 attacks;
+with 442 the difference is by type. Options (within 5 %): 15 % everywhere
+70.0 %; nálet 5 % 73.2 % (nálet 53 %); partisan 10 % as well 72.5 %; 12 %
+everywhere 70.4 % (nálet still 1.10). Left at 15 % for the user to decide.
+Týl floors stay exact: #95 159 = 0.85 x 188 at prestiž/XP 0.56-0.73, #42
+152 (0.81).
+
+Newest round (#95 on #152, 3.12. 23:32 - 4.12. 00:01, first war hour):
+noční 1.00-1.02, the 00:01 one after the hour 1.003; týl 1.00 then the usual
+decline to 0.94; nálet 1.11-1.16. Recent least-squares lines on the page
+(since 1.12.): noční 0.915 X + 870, partisan 0.966 X + 842 - pulled by
+#31's 3.12. noční on #94 (0.78-0.93, #94's rank only estimated) and #42's
+partisans at r 1.8-2.0 (1.16-1.23).
+
 ## Presets "(2.12)": the corrections, round numbers (2026-12-02)
 
 1. **The prestiž line**: past it (`pod_carou` = 1, an exact sběrač reading)

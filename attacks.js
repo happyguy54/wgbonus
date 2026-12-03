@@ -1770,6 +1770,84 @@
         return res;
     }
 
+    /**
+     * The attacker's rank experience before an attack, from the moment he
+     * reached a rank - for attacks with no žebříček reading (applyXpPred
+     * reads only within 72 h, and attacks stored before 2.12. never got one).
+     * A rank is a threshold of experience (RANKS), so where an ally's certain
+     * hodnost goes up by one between two of his attacks, his XP passed that
+     * threshold in between: before the later attack it was the threshold plus
+     * at most what came in between. From such a moment the store's own
+     * records of him (attacks, conquests, defences and help - a defence brings
+     * nothing from hodnost 12 on) are added or taken away up to each attack
+     * within `okno` hours; the nearest moment counts. Moments whose gap is
+     * over `mezera` are too loose and skipped. Checked against attacks with a
+     * reading (2026-12-04): median 1.1k lower, 438 of 440 on the same side of
+     * the prestiž line. #36 on 25.11. 21:58-22:06 is past the line, then
+     * before it twice as his prestiž runs ahead, then past it again - exactly
+     * where his XP drops by the line's 15 %.
+     *
+     * Kept in memory only (recomputed from the store on every load), as
+     * `xp_utocnik_odhad` with `xp_utocnik_odhad_h` (hours from the attack to
+     * the moment); a value from a reading (`xp_utocnik`) always comes first.
+     * Returns { utocnik } - attacks given an estimate.
+     */
+    function applyXpFromRanks(records, opts) {
+        const o = Object.assign({ okno: 72, mezera: 20000 }, opts || {});
+        const all = records || [];
+        const defence = r => r && (r.druh === 'obrana' || r.druh === 'pomoc');
+        const certain = r => isAttack(r) && Number(r.hodnost_utocnik_jiste) === 1 && Number(r.hodnost_utocnik) > 0;
+        const byAlly = new Map();
+        const add = (id, e) => { if (!id) return; if (!byAlly.has(id)) byAlly.set(id, []); byAlly.get(id).push(e); };
+        all.forEach(r => {
+            if (!r) return;
+            delete r.xp_utocnik_odhad; delete r.xp_utocnik_odhad_h;
+            const t = casDate(r.cas);
+            if (!t || !(Number(r.xp) > 0)) return;
+            if (defence(r)) add(Number(r.cil_id), { t, xp: Number(r.xp), obrana: true });
+            else if (isAttack(r) || r.druh === 'dobyvani') add(Number(r.utocnik_id), { t, xp: Number(r.xp), rec: isAttack(r) ? r : null });
+        });
+        const res = { utocnik: 0 };
+        byAlly.forEach(list => {
+            list.sort((a, b) => a.t - b.t);
+            // Running total of his gains; a new age (his rank falls) starts again.
+            let sum = 0, rank = 0, seg = 0;
+            list.forEach(e => {
+                if (e.rec && certain(e.rec)) {
+                    const n = Number(e.rec.hodnost_utocnik);
+                    if (n < rank) { seg++; sum = 0; }
+                    rank = n;
+                }
+                e.seg = seg; e.before = sum;
+                if (!(e.obrana && rank >= 12)) sum += e.xp;
+            });
+            const sure = list.filter(e => e.rec && certain(e.rec));
+            const moments = [];
+            for (let i = 1; i < sure.length; i++) {
+                const a = sure[i - 1], b = sure[i];
+                if (a.seg !== b.seg || Number(b.rec.hodnost_utocnik) !== Number(a.rec.hodnost_utocnik) + 1) continue;
+                const gap = b.before - a.before;
+                if (gap > o.mezera) continue;
+                moments.push({ t: b.t, seg: b.seg, before: b.before, xp: rankMin(Number(b.rec.hodnost_utocnik)) + gap / 2 });
+            }
+            if (!moments.length) return;
+            list.forEach(e => {
+                if (!e.rec) return;
+                let best = null;
+                moments.forEach(m => {
+                    if (m.seg !== e.seg) return;
+                    const h = (m.t - e.t) / 3600e3;
+                    if (Math.abs(h) <= o.okno && (!best || Math.abs(h) < Math.abs(best.h))) best = { h, m };
+                });
+                if (!best) return;
+                e.rec.xp_utocnik_odhad = Math.round(best.m.xp + (e.before - best.m.before));
+                e.rec.xp_utocnik_odhad_h = Math.round(best.h * 10) / 10;
+                res.utocnik++;
+            });
+        });
+        return res;
+    }
+
     /** True when `cas` lies within `hours` before `at` (both "YYYY-MM-DD HH:MM:SS"). */
     function inWindow(cas, at, hours) {
         const a = casDate(cas), b = casDate(at);
@@ -1859,6 +1937,15 @@
         // keeps every attack: the engine drops a point whose variable has no
         // value, and with only a few attacks read the plot lost most rounds
         // (the user, 2026-12-01).
+        // Without a reading, the estimate from his rank-ups (applyXpFromRanks)
+        // stands in; xp_z_hodnosti = 1 says so.
+        {
+            const odhad = rec.xp_utocnik_odhad;
+            const fromRanks = !Number.isFinite(out.xp_utocnik) && odhad !== null && odhad !== undefined && odhad !== ''
+                && Number.isFinite(Number(odhad));
+            if (fromRanks) { out.xp_utocnik = Number(odhad); out.xp_utocnik_h = Number(rec.xp_utocnik_odhad_h); }
+            out.xp_z_hodnosti = fromRanks ? 1 : 0;
+        }
         {
             const pa = rec.prestiz_utocnik === null || rec.prestiz_utocnik === undefined || rec.prestiz_utocnik === ''
                 ? NaN : Number(rec.prestiz_utocnik);
@@ -2042,6 +2129,7 @@
         applyHodnost,
         applySesvacenost,
         applyXpPred,
+        applyXpFromRanks,
         parseOther,
         isAttack,
         upgradeConquests,

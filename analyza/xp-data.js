@@ -26,6 +26,7 @@ const BEZ_VALKY = eval(ui.match(/const BEZ_VALKY = ([^;]+);/)[1]);
 A.upgradeConquests(recs); A.markDefences(recs); A.markFailures(recs); A.fillTypes(recs);
 A.fillReadiness(recs); A.fillBunkers(recs); A.fillFailedLosses(recs); A.fillPreviousAgeAttacker(recs);
 A.applyKonflikty(recs, konf);
+A.applyXpFromRanks(recs);
 const settings = { valky, mozek: MOZEK, bezValky: BEZ_VALKY };
 
 const T = c => new Date(String(c).replace(' ', 'T')).getTime();
@@ -122,7 +123,9 @@ recs.filter(A.isAttack).forEach(r => {
         // sesvačenost (%) of attacker and target from the žebříček, hours to that reading
         sesU: r.sesvacenost_utocnik ?? null, sesUh: r.sesvacenost_utocnik_h ?? null,
         sesD: r.sesvacenost_obrance ?? null, sesDh: r.sesvacenost_obrance_h ?? null,
-        xpU: r.xp_utocnik ?? null, xpUh: r.xp_utocnik_h ?? null,
+        // XP before the attack: a reading first, else the estimate from his rank-ups
+        xpU: r.xp_utocnik ?? r.xp_utocnik_odhad ?? null, xpUh: r.xp_utocnik != null ? r.xp_utocnik_h : (r.xp_utocnik_odhad_h ?? null),
+        xpUr: r.xp_utocnik == null && r.xp_utocnik_odhad != null ? 1 : 0,
         floorHit, raw: r.raw || '',
     };
     row.trusted = ['new', 'early', 'ghost'].includes(grp) && TACTICAL.includes(r.typ) && row.uspech === 1

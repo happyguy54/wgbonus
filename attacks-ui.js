@@ -135,11 +135,12 @@
                     <dt><math>${MI('m')}</math></dt>
                     <dd>1,25 s Tajemstvím mozku, jinak 1</dd>
                     <dt><math>${MI('L')}</math></dt>
-                    <dd>pod čarou — útočník měl před útokem víc zkušeností než prestiže (potřeba odečet sběrače):
-                        o 15 % méně, ale ne navíc k postihu za hodnost (platí nižší z obou); jinak 1</dd>
+                    <dd>pod čarou — útočník měl před útokem víc zkušeností než prestiže (z odečtu sběrače, jinak
+                        z chvíle, kdy dosáhl hodnosti): o 15 % méně, ale ne navíc k postihu za hodnost (platí nižší
+                        z obou); jinak 1</dd>
                 </dl>
-                <div class="xp-vzorec-otevrene">Zatím nevysvětleno: o kolik přesně ubere čára (podle hráče 0,81–0,95) ·
-                    pokles týlu během kola · nálety s převahou bunkrů · jednotlivé útoky o 5–7 % výš.</div>
+                <div class="xp-vzorec-otevrene">Zatím nevysvětleno: nálet pod čarou ubere jen asi 4 % místo 15 %
+                    (3 hráči, oba věky), partyzáni asi 10 % · pokles týlu během kola · jednotlivé útoky o 5–7 % výš.</div>
             </div>`;
 
 
@@ -298,7 +299,7 @@
         // rejected by signature, so merging cannot double anything up either.
         const res = store.addMany(data.records || []);
         A.upgradeConquests(store.records);
-        A.markDefences(store.records); A.markFailures(store.records); A.fillReadiness(store.records); A.fillBunkers(store.records); A.fillFailedLosses(store.records); A.fillTypes(store.records); A.fillPreviousAgeAttacker(store.records); store.reindex();
+        A.markDefences(store.records); A.markFailures(store.records); A.fillReadiness(store.records); A.fillBunkers(store.records); A.fillFailedLosses(store.records); A.fillTypes(store.records); A.fillPreviousAgeAttacker(store.records); store.reindex(); A.applyXpFromRanks(store.records);
 
         // The signature covers only the values read off the log, so a record
         // already present is treated as a duplicate even when the file carries
@@ -402,11 +403,12 @@
         ['sesvacenost_obrance', 'sesvačenost napadené země v % (žebříček), z odečtu nejblíž útoku (do 12 h), jinak prázdné'],
         ['sesvacenost_utocnik_h', 'kolik hodin po útoku byla sesvačenost útočníka odečtena (záporné = před útokem)'],
         ['sesvacenost_obrance_h', 'kolik hodin po útoku byla sesvačenost cíle odečtena (záporné = před útokem)'],
-        ['xp_utocnik', 'zkušenosti útočníka těsně před útokem: přesný odečet (aliance „Zkušenosti“ + žebříček, sběrač) minus vše získané od útoku do odečtu; jinak prázdné'],
-        ['xp_utocnik_h', 'kolik hodin po útoku byly zkušenosti útočníka odečteny'],
-        ['marze', 'prestiž útočníka minus jeho zkušenosti před útokem (záporné = zkušenosti nad prestiží); bez odečtu prázdné'],
+        ['xp_utocnik', 'zkušenosti útočníka těsně před útokem: přesný odečet (aliance „Zkušenosti“ + žebříček, sběrač) minus vše získané od útoku do odečtu; bez odečtu odhad z chvíle, kdy dosáhl hodnosti (viz xp_z_hodnosti); jinak prázdné'],
+        ['xp_utocnik_h', 'kolik hodin po útoku byly zkušenosti útočníka odečteny (u odhadu z hodnosti: hodiny k té chvíli, záporné = před útokem)'],
+        ['xp_z_hodnosti', '1 když xp_utocnik není z odečtu, ale z chvíle, kdy útočník dosáhl hodnosti (práh hodnosti + vše získané mezi tím, do 72 h), jinak 0'],
+        ['marze', 'prestiž útočníka minus jeho zkušenosti před útokem (záporné = zkušenosti nad prestiží); bez odečtu i odhadu prázdné'],
         ['pod_carou', '1 když měl útočník před útokem víc zkušeností než prestiže, jinak 0 (i když to nevíme - viz marze_znama), takže vzorec s ním nevyřadí žádný útok'],
-        ['marze_znama', '1 když jsou zkušenosti útočníka před útokem známé (je odečet), jinak 0'],
+        ['marze_znama', '1 když jsou zkušenosti útočníka před útokem známé (odečet nebo odhad z hodnosti), jinak 0'],
         ['valka_prvni_hodina', '1 v první hodině plné války (12-13 h po vyhlášení nebo obnovení války mezi naší aliancí a aliancí cíle, ať ji vyhlásil kdokoli), jinak 0 - zkušenosti +10 %'],
         ['obrana', '1 u naší obrany (útok nepřítele na nás), jinak 0'],
         ['obrana_nase_ztraty', 'obrana: prestiž, kterou jsme ztratili (z textu zprávy)'],
@@ -924,7 +926,7 @@
         const before = store.attacks().length;
         const { added, duplicates } = store.addMany(records);
         A.upgradeConquests(store.records);
-        A.markDefences(store.records); A.markFailures(store.records); A.fillReadiness(store.records); A.fillBunkers(store.records); A.fillFailedLosses(store.records); A.fillTypes(store.records); A.fillPreviousAgeAttacker(store.records); store.reindex();
+        A.markDefences(store.records); A.markFailures(store.records); A.fillReadiness(store.records); A.fillBunkers(store.records); A.fillFailedLosses(store.records); A.fillTypes(store.records); A.fillPreviousAgeAttacker(store.records); store.reindex(); A.applyXpFromRanks(store.records);
         const addedAttacks = store.attacks().length - before;
 
         const bits = [];
@@ -970,6 +972,7 @@
             const res = A.applyHodnost(store.records, xpLog, zebLog);
             const ses = A.applySesvacenost(store.records, sesLog);
             const pred = A.applyXpPred(store.records, xpLog, zebLog);
+            A.applyXpFromRanks(store.records);
             if (Object.keys(zeb).length || res.utocnik || res.obrance) {
                 bits.push(`žebříček: ${Object.keys(zebLog).length} zemí, hodnost útočníka jistě u ${res.utocnik}`
                     + `, obránce u ${res.obrance}`
@@ -1108,11 +1111,11 @@
             const atk = await syncCall('attacks', 'GET');
             const res = store.addMany(atk.records || []);
             A.upgradeConquests(store.records);
-        A.markDefences(store.records); A.markFailures(store.records); A.fillReadiness(store.records); A.fillBunkers(store.records); A.fillFailedLosses(store.records); A.fillTypes(store.records); A.fillPreviousAgeAttacker(store.records); store.reindex();
+        A.markDefences(store.records); A.markFailures(store.records); A.fillReadiness(store.records); A.fillBunkers(store.records); A.fillFailedLosses(store.records); A.fillTypes(store.records); A.fillPreviousAgeAttacker(store.records); store.reindex(); A.applyXpFromRanks(store.records);
             // With an archive and žebříček pasted in this session, records that
             // arrive now get their hodnost too - the order of paste and
             // download does not matter.
-            if (Object.keys(zebLog).length) { A.applyHodnost(store.records, xpLog, zebLog); A.applySesvacenost(store.records, sesLog); A.applyXpPred(store.records, xpLog, zebLog); }
+            if (Object.keys(zebLog).length) { A.applyHodnost(store.records, xpLog, zebLog); A.applySesvacenost(store.records, sesLog); A.applyXpPred(store.records, xpLog, zebLog); A.applyXpFromRanks(store.records); }
 
             let konfNote = '';
             try {
@@ -1750,13 +1753,18 @@
         // >5 % off 189 -> 181, early last age 181 -> 163).
         const ZTRATY = '(strop(defense_prestiz, 2.5 * attack_prestiz, 0.25) + attack_prestiz / 3)';
         // Past the prestiž line (2.12.): an attacker whose rank XP before the
-        // attack was above his prestiž (pod_carou = 1, needs a sběrač reading)
-        // gets 15 % less in every type - after the floor, and not on top of the
-        // rank rule: the lower of the two counts. The size differs by player,
-        // not by type (3.12.): #65 noční 0.90, týl 0.78, nálet 0.81; #95 noční
-        // 0.93, nálet 0.96; #31, #36, #42, #70 0.87-0.88; #95's týl floor 159 =
-        // 0.85 x 188, #42's 152 = 0.81 x 188. Nálet looked milder only because
-        // 30 of its 36 raids past the line were #95's.
+        // attack was above his prestiž (pod_carou = 1: a sběrač reading, else
+        // the moment he reached his rank - applyXpFromRanks) gets 15 % less in
+        // every type - after the floor, and not on top of the rank rule: the
+        // lower of the two counts. #95's týl floor 159 = 0.85 x 188 at any
+        // depth (prestiž/XP 0.56-0.73). With the rank-up estimate (4.12., 442
+        // attacks past the line instead of 94) noční and týl fit 15 % for every
+        // player (past the line 1.00-1.05 and 0.92-1.02), partisan reads ~10 %
+        // (1.03-1.08) and nálet only ~4 %: 1.137 (#83 last age, 16), 1.145
+        // (#36, 8), 1.134 (#95, 37), with #65's 6 small raids 0.95 - and in the
+        // same round as noční and týl (#95 on #152 3.12., #36 on #82 25.11.).
+        // 5 % for nálet would put 73 % within 5 % instead of 70 %; left at 15 %
+        // until the user decides (one function for all types).
         const CARA = cut => `min(1, (1 - ${cut} * pod_carou) / ${HPOS})`;
         const PRES = (x, y) => `pow(prestiz_obrance / 100000, ${x}) / pow(prestiz_utocnik / 100000, ${y})`;
         // Pieces of the log-ratio presets below.
