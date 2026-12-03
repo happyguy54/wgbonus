@@ -9,7 +9,10 @@ committed.
 ## Presets "(2.12)": the corrections, round numbers (2026-12-02)
 
 1. **The prestiž line**: past it (`pod_carou` = 1, an exact sběrač reading)
-   15 % less XP, nálet 5 % less; after the floor; not on top of the rank rule
+   15 % less XP in every type (3.12.: the user - one rule for all types; the
+   milder nálet cut was #95's, whose noční are cut as little: per attacker
+   #65 noční 0.90, týl 0.78, nálet 0.81; #95 noční 0.93, nálet 0.96; #31,
+   #34, #36, #42, #70 0.85-0.88); after the floor; not on top of the rank rule
    - the lower of the two counts (`min(1, (1 - 0.15 pod_carou) / rank)`).
    Exact readings past the line (194 attacks, 7 attackers): noční 0.88,
    partisan 0.87, týl floors 159 = 0.85 x 188 (#95, 2.12.) and 152 = 0.81 x
@@ -24,10 +27,12 @@ committed.
 4. **Konflikty pairing**: several attacks in one minute take the row with
    their own bases and unit total (#31 -> #133, 24.11. 16:12).
 
-Trusted, successful, new + early (1 200): within 5 % 61 -> 71 %, more than
-5 % off 472 -> 345, median 0.987 -> 1.000. New noční 64 -> 84 %, partisan
-42 -> 68 % (median 0.92 -> 1.00), týl 48 -> 51 %, nálet 52 -> 58 %; early
-noční 79 -> 88 %. Exact readings past the line 13 -> 69 %.
+Trusted, successful, new + early (1 200): within 5 % 61 -> 70 %, more than
+5 % off 472 -> 366, median 0.987 -> 1.000. New noční 64 -> 84 %, partisan
+42 -> 68 % (median 0.92 -> 1.00), týl 48 -> 51 %; new nálet 52 -> 26 %
+(median 1.06: #95's raids past the line are cut only ~4 %); early 68 -> 72 %.
+Exact readings past the line 13 -> 58 %, median 1.02.
+The page shows the formula in MathML above the chart (VZOREC_HTML).
 
 Still not understood:
 - **How big the line cut is** - not one number: #42 0.81 vs #95 0.85 on

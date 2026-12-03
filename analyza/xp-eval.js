@@ -31,9 +31,9 @@ const helpRank = row => 1 + Math.min(0, row.hb || 0) / 100;
 const presetRank = row => (row.hu >= 5 && row.hu - row.hd > 1) ? 1 - Math.min(20, (row.hu - row.hd - 1) * 5) / 100 : 1;
 // The page's "(2.12)" presets: the 2.5x loss bend (the defender's lost
 // prestiž in full up to 2.5x ours, a quarter beyond) and, past the prestiž
-// line (exact reading, xpU), 15 % less (nálet 5 %), the lower of that and the
-// rank rule. o.v26 gives the "(26.11)" presets.
-const CUT = { nocni: 0.15, tyl: 0.15, partyzansky: 0.15, nalet: 0.05 };
+// line (exact reading, xpU), 15 % less in every type, the lower of that and
+// the rank rule. o.v26 gives the "(26.11)" presets.
+const CUT = { nocni: 0.15, tyl: 0.15, partyzansky: 0.15, nalet: 0.15 };
 const pastLine = row => row.xpU != null && row.pa - row.xpU < 0 ? 1 : 0;
 function current(row, o = {}) {
     const c = (o.c || C24)[row.typ];

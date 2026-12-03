@@ -85,6 +85,64 @@
     const BEZ_VALKY_OLD = [];
     const bezValkySetting = v => (!v || BEZ_VALKY_OLD.includes(v) ? BEZ_VALKY : v);
 
+    /** The best-fitting attack formula, as the "(2.12)" presets compute it,
+     *  shown above the chart in MathML (Chrome and Firefox draw it natively). */
+    const MI = x => `<mi>${x}</mi>`, MN = x => `<mn>${x}</mn>`, MO = x => `<mo>${x}</mo>`;
+    const SUB = (a, b) => `<msub>${a}${b}</msub>`;
+    const FR = (a, b) => `<mfrac>${a}${b}</mfrac>`;
+    const DOT = MO('·');
+    const DT = `<mover>${MI('D')}<mo stretchy="false">~</mo></mover>`;
+    const PA = SUB(MI('P'), MI('a')), PD = SUB(MI('P'), MI('d'));
+    const LN2 = `<msup>${MI('ln')}${MN('2')}</msup>`;
+    const SP = '<mspace width="0.18em"></mspace>';
+    const VZOREC_HTML = `
+            <div class="xp-vzorec">
+                <div class="xp-vzorec-nadpis">Nejlépe sedící vzorec — zkušenosti z útoku (presety „2.12“)</div>
+                <div class="xp-vzorec-hlavni"><math display="block"><mrow>
+                    ${MI('XP')}${MO('=')}${MI('S')}<mrow>${MO('(')}${MI('max')}<mrow>${MO('(')}${MN('150')}${MO(',')}
+                    ${MI('c')}${DOT}${MI('v')}${DOT}${MI('u')}${DOT}<mrow>${MO('(')}${DT}${MO('+')}${FR(MI('A'), MN('3'))}${MO(')')}</mrow>${DOT}
+                    <msup>${MI('e')}<mrow>${MN('0,8')}${SP}${MI('ln')}${SP}${MI('r')}${MO('−')}${FR(MN('1'), MN('2'))}${SP}${LN2}${SP}${MI('r')}</mrow></msup>${DOT}
+                    <msup><mrow>${MO('(')}${FR(PA, MN('1 000 000'))}${MO(')')}</mrow><mrow>${MO('−')}${FR(MN('1'), MN('3'))}</mrow></msup>${DOT}${MI('h')}
+                    ${MO(')')}</mrow>${DOT}${MI('m')}${MO(')')}</mrow>${DOT}${MI('L')}
+                </mrow></math></div>
+                <div class="xp-vzorec-typy">
+                    <span><i>c</i> podle typu:</span>
+                    <span>noční tažení <b>0,25</b></span><span>týl <b>0,32</b></span><span>partyzáni <b>0,32</b></span>
+                    <span>nálet <b>0,36</b></span><span>bunkry <b>0,33</b></span>
+                </div>
+                <dl class="xp-vzorec-legenda">
+                    <dt><math>${DT}${MO('=')}<mrow><mo>{</mo><mtable columnalign="left">
+                        <mtr><mtd style="text-align:left">${MI('D')}</mtd><mtd><mtext>&nbsp;do&nbsp;</mtext>${MN('2,5')}${MI('A')}</mtd></mtr>
+                        <mtr><mtd style="text-align:left">${MN('2,5')}${MI('A')}${MO('+')}${FR(MN('1'), MN('4'))}${MO('(')}${MI('D')}${MO('−')}${MN('2,5')}${MI('A')}${MO(')')}</mtd><mtd><mtext>&nbsp;nad tím</mtext></mtd></mtr>
+                    </mtable></mrow></math></dt>
+                    <dd><i>D</i> prestiž, kterou ztratil obránce, <i>A</i> prestiž, kterou jsme ztratili my
+                        (voják 1, mech 2,7, stíhačka a bunkr 3,5, tank a základna 5, agent 15) — jejich ztráty
+                        se počítají celé jen do 2,5× našich, nad tím čtvrtinou; naše třetinou</dd>
+                    <dt><math>${MI('r')}${MO('=')}${FR(PD, PA)}</math></dt>
+                    <dd>prestiž obránce ku prestiži útočníka (zisk roste do r ≈ 2,2, pak klesá)</dd>
+                    <dt><math>${MI('S')}${MO('(')}${MI('x')}${MO(')')}</math></dt>
+                    <dd>strop: do 18 000 celé, nad tím polovina</dd>
+                    <dt><math>${MI('max')}${MO('(')}${MN('150')}${MO(',')}${MO('…')}${MO(')')}</math></dt>
+                    <dd>nejméně 150 (před mozkem) — týl, partyzáni, nálet, bunkry; noční tažení bez minima</dd>
+                    <dt><math>${MI('v')}</math></dt>
+                    <dd>válka: 1 v plné válce, ½ prvních 12 h, 1,1 v první hodině plné války, ⅓ mimo válku
+                        (cíl bez aliance nebo v Kontextu „Bez války“)</dd>
+                    <dt><math>${MI('u')}</math></dt>
+                    <dd>1 když útok uspěl, ¼ když ne</dd>
+                    <dt><math>${MI('h')}</math></dt>
+                    <dd>hodnost: o 5 % méně za každou hodnost vedení nad první, nejvýš o 20 %, od hodnosti útočníka 5;
+                        vyšší obránce nic nepřidá</dd>
+                    <dt><math>${MI('m')}</math></dt>
+                    <dd>1,25 s Tajemstvím mozku, jinak 1</dd>
+                    <dt><math>${MI('L')}</math></dt>
+                    <dd>pod čarou — útočník měl před útokem víc zkušeností než prestiže (potřeba odečet sběrače):
+                        o 15 % méně, ale ne navíc k postihu za hodnost (platí nižší z obou); jinak 1</dd>
+                </dl>
+                <div class="xp-vzorec-otevrene">Zatím nevysvětleno: o kolik přesně ubere čára (podle hráče 0,81–0,95) ·
+                    pokles týlu během kola · nálety s převahou bunkrů · jednotlivé útoky o 5–7 % výš.</div>
+            </div>`;
+
+
     /** Player-supplied context the log does not carry. */
     let settings = {
         prestizUtocnik: 0,
@@ -1333,6 +1391,7 @@
                 </div>
             </div>
 
+            ${VZOREC_HTML}
             <h3>Graf</h3>
             <div class="plot-controls">
                 <label for="plotSide">Zkušenosti:</label>
@@ -1692,10 +1751,12 @@
         const ZTRATY = '(strop(defense_prestiz, 2.5 * attack_prestiz, 0.25) + attack_prestiz / 3)';
         // Past the prestiž line (2.12.): an attacker whose rank XP before the
         // attack was above his prestiž (pod_carou = 1, needs a sběrač reading)
-        // gets 15 % less, nálet 5 % less - after the floor, and not on top of
-        // the rank rule: the lower of the two counts. Exact readings: noční
-        // 0.88, partisan 0.87 (4 and 2 attackers) and #95's týl floor 159 =
-        // 0.85 x 188; nálet 0.96 (big raids lower, small ones not cut - open).
+        // gets 15 % less in every type - after the floor, and not on top of the
+        // rank rule: the lower of the two counts. The size differs by player,
+        // not by type (3.12.): #65 noční 0.90, týl 0.78, nálet 0.81; #95 noční
+        // 0.93, nálet 0.96; #31, #36, #42, #70 0.87-0.88; #95's týl floor 159 =
+        // 0.85 x 188, #42's 152 = 0.81 x 188. Nálet looked milder only because
+        // 30 of its 36 raids past the line were #95's.
         const CARA = cut => `min(1, (1 - ${cut} * pod_carou) / ${HPOS})`;
         const PRES = (x, y) => `pow(prestiz_obrance / 100000, ${x}) / pow(prestiz_utocnik / 100000, ${y})`;
         // Pieces of the log-ratio presets below.
@@ -1726,7 +1787,7 @@
             ['noční tažení (2.12)', `strop(0.25 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS} * mozek) * ${CARA('0.15')}`],
             ['týl (2.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
             ['partyzánský (2.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
-            ['taktický nálet (2.12)', `strop(max(150, 0.36 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.05')}`],
+            ['taktický nálet (2.12)', `strop(max(150, 0.36 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
             ['vniknutí do bunkrů (2.12, předběžné)', `strop(max(150, 0.33 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
             // The same before the 2.12. corrections, for comparison.
             ['noční tažení (26.11)', `strop(0.25 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS} * mozek)`],

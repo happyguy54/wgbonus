@@ -2705,3 +2705,30 @@ input.plot-x {
 .plot-controls .plot-range {
 	width: 7em;
 }
+
+/* The best-fitting attack formula above the chart (2026-12-03) */
+.xp-vzorec {
+	margin: 10px 0 16px;
+	padding: 12px 16px 10px;
+	border: 1px solid #3b2a12;
+	border-left: 3px solid #FF8000;
+	border-radius: 4px;
+	background: rgba(255, 128, 0, 0.05);
+	color: #ddd;
+	max-width: 980px;
+}
+.xp-vzorec-nadpis { color: #FF8000; font-weight: bold; font-size: 12px; letter-spacing: 0.02em; }
+.xp-vzorec math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", serif; color: #f4f4f4; }
+.xp-vzorec-hlavni { overflow-x: auto; padding: 6px 0 2px; }
+.xp-vzorec-hlavni math { font-size: 21px; }
+.xp-vzorec-typy { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: #aaa; margin: 4px 0 10px; }
+.xp-vzorec-typy b { color: #d5e396; font-weight: normal; }
+.xp-vzorec-legenda { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 12px; align-items: center; }
+.xp-vzorec-legenda dt { text-align: right; margin: 0; }
+.xp-vzorec-legenda dt math { font-size: 15px; }
+.xp-vzorec-legenda dd { margin: 0; color: #bbb; line-height: 1.35; }
+.xp-vzorec-otevrene { margin-top: 10px; padding-top: 7px; border-top: 1px solid #2c2c2c; font-size: 11px; color: #888; }
+@media (max-width: 700px) {
+	.xp-vzorec-legenda { grid-template-columns: 1fr; }
+	.xp-vzorec-legenda dt { text-align: left; }
+}
