@@ -33,7 +33,7 @@ const presetRank = row => (row.hu >= 5 && row.hu - row.hd > 1) ? 1 - Math.min(20
 // prestiž in full up to 2.5x ours, a quarter beyond) and, past the prestiž
 // line (exact reading, xpU), 15 % less in every type, the lower of that and
 // the rank rule. o.v26 gives the "(26.11)" presets.
-const CUT = { nocni: 0.15, tyl: 0.15, partyzansky: 0.15, nalet: 0.15 };
+const CUT = { nocni: 0.15, tyl: 0.15, partyzansky: 0.15, nalet: 0.05 };  // presets "(4.12)"
 const pastLine = row => row.xpU != null && row.pa - row.xpU < 0 ? 1 : 0;
 function current(row, o = {}) {
     const c = (o.c || C24)[row.typ];

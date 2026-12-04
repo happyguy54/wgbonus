@@ -85,7 +85,7 @@
     const BEZ_VALKY_OLD = [];
     const bezValkySetting = v => (!v || BEZ_VALKY_OLD.includes(v) ? BEZ_VALKY : v);
 
-    /** The best-fitting attack formula, as the "(2.12)" presets compute it,
+    /** The best-fitting attack formula, as the "(4.12)" presets compute it,
      *  shown above the chart in MathML (Chrome and Firefox draw it natively). */
     const MI = x => `<mi>${x}</mi>`, MN = x => `<mn>${x}</mn>`, MO = x => `<mo>${x}</mo>`;
     const SUB = (a, b) => `<msub>${a}${b}</msub>`;
@@ -97,7 +97,7 @@
     const SP = '<mspace width="0.18em"></mspace>';
     const VZOREC_HTML = `
             <div class="xp-vzorec">
-                <div class="xp-vzorec-nadpis">Nejlépe sedící vzorec — zkušenosti z útoku (presety „2.12“)</div>
+                <div class="xp-vzorec-nadpis">Nejlépe sedící vzorec — zkušenosti z útoku (presety „4.12“)</div>
                 <div class="xp-vzorec-hlavni"><math display="block"><mrow>
                     ${MI('XP')}${MO('=')}${MI('S')}<mrow>${MO('(')}${MI('max')}<mrow>${MO('(')}${MN('150')}${MO(',')}
                     ${MI('c')}${DOT}${MI('v')}${DOT}${MI('u')}${DOT}<mrow>${MO('(')}${DT}${MO('+')}${FR(MI('A'), MN('3'))}${MO(')')}</mrow>${DOT}
@@ -106,9 +106,9 @@
                     ${MO(')')}</mrow>${DOT}${MI('m')}${MO(')')}</mrow>${DOT}${MI('L')}
                 </mrow></math></div>
                 <div class="xp-vzorec-typy">
-                    <span><i>c</i> podle typu:</span>
-                    <span>noční tažení <b>0,25</b></span><span>týl <b>0,32</b></span><span>partyzáni <b>0,32</b></span>
-                    <span>nálet <b>0,36</b></span><span>bunkry <b>0,33</b></span>
+                    <span><i>c</i> podle typu (pod čarou):</span>
+                    <span>noční tažení <b>0,25</b> (−15 %)</span><span>týl <b>0,32</b> (−15 %)</span><span>partyzáni <b>0,32</b> (−15 %)</span>
+                    <span>nálet <b>0,36</b> (−5 %)</span><span>bunkry <b>0,33</b> (−15 %)</span>
                 </div>
                 <dl class="xp-vzorec-legenda">
                     <dt><math>${DT}${MO('=')}<mrow><mo>{</mo><mtable columnalign="left">
@@ -136,11 +136,11 @@
                     <dd>1,25 s Tajemstvím mozku, jinak 1</dd>
                     <dt><math>${MI('L')}</math></dt>
                     <dd>pod čarou — útočník měl před útokem víc zkušeností než prestiže (z odečtu sběrače, jinak
-                        z chvíle, kdy dosáhl hodnosti): o 15 % méně, ale ne navíc k postihu za hodnost (platí nižší
-                        z obou); jinak 1</dd>
+                        z chvíle, kdy dosáhl hodnosti): o 15 % méně, u náletu o 5 %, ale ne navíc k postihu za hodnost
+                        (platí nižší z obou); jinak 1</dd>
                 </dl>
-                <div class="xp-vzorec-otevrene">Zatím nevysvětleno: nálet pod čarou ubere jen asi 4 % místo 15 %
-                    (3 hráči, oba věky), partyzáni asi 10 % · pokles týlu během kola · jednotlivé útoky o 5–7 % výš.</div>
+                <div class="xp-vzorec-otevrene">Zatím nevysvětleno: proč nálet pod čarou ztrácí jen 5 % · pokles týlu
+                    během kola · partyzáni při r kolem 2 o 15–20 % výš · jednotlivé útoky o 5–7 % výš.</div>
             </div>`;
 
 
@@ -1763,8 +1763,9 @@
         // (1.03-1.08) and nálet only ~4 %: 1.137 (#83 last age, 16), 1.145
         // (#36, 8), 1.134 (#95, 37), with #65's 6 small raids 0.95 - and in the
         // same round as noční and týl (#95 on #152 3.12., #36 on #82 25.11.).
-        // 5 % for nálet would put 73 % within 5 % instead of 70 %; left at 15 %
-        // until the user decides (one function for all types).
+        // 5 % for nálet puts 73 % within 5 % instead of 70 % (nálet 17 -> 53 %).
+        // The user left it to the data (4.12.): nálet 5 %, the rest 15 %;
+        // partisan at 10 % was worse overall, so it stays.
         const CARA = cut => `min(1, (1 - ${cut} * pod_carou) / ${HPOS})`;
         const PRES = (x, y) => `pow(prestiz_obrance / 100000, ${x}) / pow(prestiz_utocnik / 100000, ${y})`;
         // Pieces of the log-ratio presets below.
@@ -1792,11 +1793,11 @@
             // the late spread only goes 19.2 -> 17.6 %. A free level per attacker
             // and day gives 10.1 %: the level belongs to the attacker on that day.
             // 2.12.: + the 2.5x loss bend (ZTRATY) and the prestiž line (CARA).
-            ['noční tažení (2.12)', `strop(0.25 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS} * mozek) * ${CARA('0.15')}`],
-            ['týl (2.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
-            ['partyzánský (2.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
-            ['taktický nálet (2.12)', `strop(max(150, 0.36 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
-            ['vniknutí do bunkrů (2.12, předběžné)', `strop(max(150, 0.33 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
+            ['noční tažení (4.12)', `strop(0.25 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS} * mozek) * ${CARA('0.15')}`],
+            ['týl (4.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
+            ['partyzánský (4.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
+            ['taktický nálet (4.12)', `strop(max(150, 0.36 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.05')}`],
+            ['vniknutí do bunkrů (4.12, předběžné)', `strop(max(150, 0.33 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
             // The same before the 2.12. corrections, for comparison.
             ['noční tažení (26.11)', `strop(0.25 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS} * mozek)`],
             ['taktický nálet (26.11)', `strop(max(150, 0.36 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS}) * mozek)`],

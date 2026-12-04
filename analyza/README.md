@@ -6,6 +6,24 @@ attacker and target within 30 minutes; a fit with a free multiplier per round)
 are what the findings below came from. `rows.json`, `attacks.json` and `konflikty.json` are not
 committed.
 
+## Presets "(4.12)": nálet past the line 5 % (2026-12-04)
+
+The user left the choice to the data ("make the fit more stable"): nálet past
+the line 5 %, every other type 15 %; nothing else changed. Trusted new + early
+within 5 %: 73.2 % (noční 84.5, týl 59.2, partisan 70.1, nálet 52.9); the
+page's least-squares lines for the new age: noční 0.991 X + 120, týl
+0.992 X - 23, partisan 1.062 X - 44, nálet 0.994 X + 48.
+
+Deeper than 2x (XP over twice the prestiž), mostly the last age (rank-up
+estimates reach it now): without any line cut q is 1.00 below the line, flat
+0.87 from 1x to ~1.9x (#95's týl floors exact), then 0.77 (2-2.5x), 0.68
+(3-4x), 0.60 (6-10x). ln q = -0.12 - 0.37 ln(XP / 2 Pa) + 0.03 ln(size) over
+741 past-line attacks - depth, not size. A cut of 0.85 x (2 Pa / XP)^(1/3)
+past 2x (still the lower of it and the rank rule) takes the last age's 275
+deep attacks from 24 % to 54 % within 5 % (median 0.89 -> 0.98) and leaves
+the new age unchanged; #31's 3.12. noční on #94/#75 (the only new-age ones
+past 2x, 0.81) stays off. Not in the presets yet: one current-age player.
+
 ## XP before an attack from rank-ups; nálet past the line (2026-12-04)
 
 Off rounds were mostly past the prestiž line without anyone knowing: 994 of
