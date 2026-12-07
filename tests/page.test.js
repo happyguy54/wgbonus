@@ -74,7 +74,9 @@ section('the default plan: start at 1.2× and hold it until his cap');
     const ra = p.rows[0].rAfter;
     eq('…6.1 turns back to 98 % (4 passive, 2 with dotace, then a tenth of one more)', p.rows[0].readyTurns, 6 + (98 - ra - 14) / 3, 1e-9);
     eq('dotace every turn: 4.1', plan({ dotace: 'always' }).rows[0].readyTurns, 4 + (98 - ra - 14) / 3, 1e-9);
-    p.rows.forEach(r => eq(`raid ${r.i}: cost = max(2 + re-ready, losses ÷ production)`, r.cost, Math.max(2 + r.readyTurns, r.la / 1150), 1e-9));
+    p.rows.forEach(r => eq(`raid ${r.i}: cost = max(2 + re-ready, (losses − jets made beyond earlier losses) ÷ production)`,
+        r.cost, Math.max(2 + r.readyTurns, Math.max(0, r.la - r.bank) / 1150), 1e-9));
+    ok('raids 1–3 rebuild their own losses (nothing made beyond them yet)', p.rows.slice(0, 3).every(r => r.bank === 0 && r.byLoss));
     ok('XP per turn = XP ÷ cost', p.rows.every(r => Math.abs(r.xpPerTurn - r.xp / r.cost) < 1e-9));
     ok('stop between raid 5 and 9 of 10', p.stop >= 5 && p.stop <= 9);
     eq('the bar is 80 % of the first 3 raids\' XP per turn', p.lambda, 0.8 * p.rows[2].cumXp / p.rows[2].cumT, 1e-9);
@@ -115,6 +117,15 @@ section('send size: every size from the minimum to his cap, one bar for all');
         q.rows.slice(2).every((r, k) => r.xpPerTurn <= q.rows[k + 1].xpPerTurn * 1.001)));
     ok('user test: the best size is near his cap', u.plan.start / u.plan.first.unit > 3);
     ok('user test: rounds get longer with size up to the best', u.sweep[0].stop <= u.plan.stop);
+    // the raid table is a real run: whole turns (the user: "for a real run there cannot be decimals")
+    const run = b.run;
+    ok('real run: whole turns everywhere', run.rows.every(r => Number.isInteger(r.cost) && Number.isInteger(r.readyTurns) && Number.isInteger(r.T)));
+    ok('real run: re-ready in whole turns, excess kept', run.rows.every(r => r.readyTurns === P.reReady(r.rAfter, 98, 'from90').turns));
+    ok('real run: same size and stop as the averaged plan', run.start === b.plan.start && run.stop === b.plan.stop);
+    eq('real run: within 3 turns of the averaged plan over the round',
+        run.rows[run.stop - 1].cumT, b.plan.rows[b.plan.stop - 1].cumT, 3);
+    eq('real run: leftover production carried, not rounded up each raid (≤ ½ turn per raid over)',
+        run.rows[run.stop - 1].cumT - b.plan.rows[b.plan.stop - 1].cumT, 0, 0.5 * run.stop);
     const own = P.planBest(Object.assign({}, GHOST, { start: 90000 }));
     ok('a start in the form: that plan, the best size beside it', own.own && Math.abs(own.plan.start - 90000) < 1e-6
         && own.sweep[own.bestIdx].net >= own.plan.net);

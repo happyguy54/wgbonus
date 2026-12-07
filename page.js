@@ -122,7 +122,11 @@
      *   pa yourRank mozek line war               you
      *   prod army drop dotace target r0          production and readiness
      *   margin start mode raids cutoff           the plan
-     *   sends                                    (tests) jets per raid, fixed */
+     *   sends                                    (tests) jets per raid, fixed
+     *   whole    whole turns, as a real run is played (re-ready to the target,
+     *            its excess kept; lost jets rebuilt in whole turns, leftover
+     *            production kept). Without it, the same in fractions of a turn:
+     *            what the whole turns average to, for choosing size and stop. */
     function planRound(o) {
         const J0 = num(o.J), hisPct = num(o.hisPct), yourPct = num(o.yourPct);
         if (!(J0 > 0) || !Number.isFinite(hisPct) || !Number.isFinite(yourPct)) return null;
@@ -159,7 +163,8 @@
         const start = Math.max(startIn || 0, first.min);
         const want = n => Math.max(n.min, Math.min(start, n.cap));
 
-        let stock = start, army = army0, r = r0;
+        const whole = !!o.whole;
+        let stock = start, army = army0, r = r0, bank = 0;
         let cumXp = 0, cumT = 0, cumPlayed = 0, cumLost = 0, cumKilled = 0;
         const rows = [];
         for (let i = 1; i <= raids && J >= 1; i++) {
@@ -174,12 +179,12 @@
             const xp = xpRaid({ D, A, pa, pd, war, mozek: o.mozek, line: o.line, rankPen });
             const share = army > 0 ? send / army : null;
             const rAfter = share !== null ? Math.max(M.READY_FLOOR, r - drop * share * 10) : null;
-            const rr = rAfter !== null ? reReadyFrac(rAfter, target, dotace) : null;
+            const rr = rAfter === null ? null : (whole ? reReady : reReadyFrac)(rAfter, target, dotace);
             const readyTurns = rr ? rr.turns : 5;
             const row = {
                 i, J, B, Z, S, H: n.H, Y: n.Y, unit: n.unit, min: n.min, cap: n.cap, send,
                 strength: send / n.unit, econ: i >= econFrom, lj, lb, lz, la, xp, share, rBefore: r, rAfter,
-                readyTurns, atCap: send >= n.cap * 0.999,
+                readyTurns, atCap: send >= n.cap * 0.999, bank,
             };
             // his side after the raid
             J -= lj; B -= lb; Z -= lz; if (S > M.SPOK_FLOOR) S -= M.SPOK * (S - M.SPOK_FLOOR);
@@ -189,12 +194,17 @@
             const after = stock - la;
             const nx = need(i + 1);
             const needNext = sends ? (sends[i] || 0) : (refill ? want(nx) : nx.min);
-            const fillTurns = Math.max(0, (needNext - after) / prod);
-            const T = Math.max(2 + readyTurns, fillTurns);   // turns played (on average)
+            const fillTurns = Math.max(0, whole ? Math.ceil((needNext - after) / prod - 1e-9) : (needNext - after) / prod);
+            const T = Math.max(2 + readyTurns, fillTurns);   // turns played until the next raid
             // What the raid costs: the attack and the re-ready, or the turns that
-            // make the jets you lost, whichever is longer. Played turns can be
-            // fewer (sending what is left) - the missing jets are made later.
-            const cost = Math.max(2 + readyTurns, la / prod);
+            // make the jets you lost, whichever is longer. Jets made beyond the
+            // losses (a long re-ready, the part of a whole turn) count for the
+            // next raid's losses. Played turns can be fewer (sending what is
+            // left) - the missing jets are made later.
+            const lossTurns = Math.max(0, (la - bank) / prod);
+            const lossT = whole ? Math.ceil(lossTurns - 1e-9) : lossTurns;
+            const cost = Math.max(2 + readyTurns, lossT);
+            bank = Math.max(0, bank + prod * cost - la);
             stock = after + prod * T;
             if (army) army = army - la + prod * T;
             if (rr) {   // turns past the re-ready (waiting for jets) gain passively only
@@ -206,7 +216,7 @@
             if (pa) pa += M.PR_JET * (prod * T - la);
             cumXp += xp || 0; cumT += cost; cumPlayed += T; cumLost += la; cumKilled += lj;
             Object.assign(row, {
-                fillTurns, T, cost, byLoss: la / prod > 2 + readyTurns, stockAfter: stock,
+                fillTurns, T, cost, byLoss: lossT > 2 + readyTurns, stockAfter: stock,
                 xpPerJet: xp !== null ? xp / la : null, xpPerTurn: xp !== null ? xp / cost : null,
                 cumXp, cumT, cumPlayed, cumLost, cumKilled, cumRate: xp !== null ? cumXp / cumT : null,
             });
@@ -251,7 +261,7 @@
     function planBest(o) {
         const opt = Object.assign({}, o, { start: '', lambda: '' });
         const lo = planRound(opt);
-        if (!lo || !lo.rows.length || lo.rows[0].xp === null) return lo && { plan: planRound(o), sweep: [], bestIdx: -1, lambda: null };
+        if (!lo || !lo.rows.length || lo.rows[0].xp === null) return lo && { plan: planRound(o), run: planRound(Object.assign({}, o, { whole: true })), sweep: [], bestIdx: -1, lambda: null };
         const unit = lo.first.unit, minR = lo.first.min / unit, capR = lo.first.cap / unit;
         const ratios = [minR];
         if (capR > minR) {
@@ -266,7 +276,11 @@
         all.forEach(p => { p.lambda = lambda; p.stop = stopAt(p.rows, lambda); p.net = netAt(p.rows, p.stop, lambda); });
         let bestIdx = 0;
         sweep.forEach((p, k) => { if (p.net > sweep[bestIdx].net) bestIdx = k; });
-        return { plan: own || sweep[bestIdx], own: !!own, sweep, bestIdx, lambda };
+        const plan = own || sweep[bestIdx];
+        // the chosen plan as a real run: whole turns, stopped where the averages said
+        const run = planRound(Object.assign({}, o, { start: plan.start, whole: true, lambda }));
+        run.stop = Math.min(plan.stop, run.rows.length); run.net = netAt(run.rows, run.stop, lambda);
+        return { plan, run, own: !!own, sweep, bestIdx, lambda };
     }
 
     const api = { planRound, planBest, stopAt, xpRaid, killed, generalMul, rankPenalty, basesEffect, readyGain, reReady, reReadyFrac, CAP_RATIO, M };
@@ -309,6 +323,7 @@
     const cz = (v, d = 0) => Number.isFinite(v)
         ? v.toLocaleString('cs-CZ', { minimumFractionDigits: d, maximumFractionDigits: d }) : '–';
     const czPct = v => (v >= 0 ? '+' : '') + cz(v) + ' %';
+    const tahu = n => { const a = Math.abs(n); return a === 1 ? 'tah' : (a >= 2 && a <= 4 ? 'tahy' : 'tahů'); };
     /* "1 793 414", "+465,2%", "16177 km2" -> number */
     const readNum = text => {
         let t = String(text || '').replace(/[\s  ]/g, '');
@@ -353,7 +368,7 @@
         const render = () => {
             const v = read();
             try { localStorage.setItem(PLAN_KEY, JSON.stringify(v)); } catch (e) { /* ignore */ }
-            const b = planBest(v), p = b && b.plan;
+            const b = planBest(v), p = b && b.run;
             if (!p || !p.rows.length) {
                 out.innerHTML = '<p class="nalet-warn">Vyplňte jeho stíhačky, jeho bonus a váš bonus.</p>';
                 return;
@@ -369,8 +384,8 @@
             const choice = !hasXp || !top
                 ? `Začněte s ${size(p)}. `
                 : b.own
-                    ? `Plán pro váš začátek ${size(p)}. ` + (top.net > p.net + 0.5
-                        ? `Nejvíc by vyneslo posílat ${size(top)}: o ${cz(top.net - p.net)} XP víc nad laťkou. `
+                    ? `Plán pro váš začátek ${size(p)}. ` + (top.net > b.plan.net + 0.5
+                        ? `Nejvíc by vyneslo posílat ${size(top)}: o ${cz(top.net - b.plan.net)} XP víc nad laťkou. `
                         : 'Žádná jiná velikost nevynese víc. ')
                     : `Nejvíc vynese posílat ${size(p)}; bezpečné minimum je ${cz(p.first.min)}, jeho strop ${cz(p.first.cap)}. `;
             const bar = `laťka ${cz(p.lambda)} XP za tah = ${cz(pos(v.cutoff, 80))} % z prvních 3 útoků nejlepší velikosti`;
@@ -390,7 +405,7 @@
                     r.atCap ? 'jeho strop' : (r.send <= r.min * 1.001 ? 'minimum' : '')].filter(Boolean).join(', ');
                 const ready = r.share !== null
                     ? `${cz(r.share * 100)} % → ${cz(r.rAfter)} %` : '–';
-                const turns = `${cz(r.cost, 1)} <span class="nalet-sub">(${r.byLoss ? 'náhrada ztrát; ' : ''}2 + ${cz(r.readyTurns, 1)})</span>`;
+                const turns = `${cz(r.cost)} <span class="nalet-sub">(${r.byLoss ? 'náhrada ztrát; ' : ''}2 + ${cz(r.readyTurns)})</span>`;
                 return `<tr class="${late ? 'nalet-late' : ''}${r.econ ? ' nalet-econ' : ''}">`
                     + `<td>${r.i}.</td>`
                     + `<td>${cz(r.J)} / ${cz(r.B)}</td>`
@@ -401,7 +416,7 @@
                     + `<td>${cz(r.la)}</td>`
                     + `<td>${cz(r.xp)}</td>`
                     + `<td>${cz(r.xpPerJet, 2)}</td>`
-                    + `<td title="odehraných tahů do dalšího útoku: ${cz(r.T, 1)}">${turns}</td>`
+                    + `<td title="odehraných tahů do dalšího útoku: ${cz(r.T)}">${turns}</td>`
                     + `<td><strong>${cz(r.xpPerTurn)}</strong></td>`
                     + `<td>${cz(r.cumXp)}</td>`
                     + `<td>${cz(r.cumT)}</td>`
@@ -411,7 +426,7 @@
             out.innerHTML = `<p class="nalet-verdict">${verdict}</p>`
                 + (notes.length ? `<p class="nalet-warn">${notes.join(' ')}</p>` : '')
                 + `<div class="nalet-scroll"><table class="vis_tbl nalet-plan"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${body}</table></div>`
-                + sizesTable(b, p);
+                + sizesTable(b, b.plan);
         };
 
         /* Every size from the minimum to his cap, each played to the same bar. */
@@ -426,16 +441,16 @@
                 'Navíc proti nejmenšímu', `Zisk nad laťkou (XP − ${cz(b.lambda)} × tahy)`];
             const body = list.map(q => {
                 const e = end(q), dx = e.cumXp - end(lo).cumXp, dt = e.cumT - end(lo).cumT;
-                const sg = x => (x > 0 ? '+' : '') + cz(x, Math.abs(x) < 10 ? 1 : 0);
+                const sg = x => (x > 0 ? '+' : '') + cz(x);
                 const extra = q === lo ? '–'
-                    : `${sg(dx)} XP / ${sg(dt)} tahu` + (dt > 0.05 ? ` <span class="nalet-sub">= ${cz(dx / dt)} za tah</span>` : '');
+                    : `${sg(dx)} XP / ${sg(Math.round(dt))} ${tahu(Math.round(dt))}` + (dt >= 0.5 ? ` <span class="nalet-sub">= ${cz(dx / dt)} za tah</span>` : '');
                 const cls = [q === b.sweep[b.bestIdx] ? 'nalet-best' : '', b.own && q === p ? 'nalet-own' : ''].filter(Boolean).join(' ');
                 const tag = [q === b.sweep[b.bestIdx] ? 'nejlepší' : '', b.own && q === p ? 'váš začátek' : '',
                     q.start >= q.first.cap * 0.999 ? 'jeho strop' : ''].filter(Boolean).join(', ');
                 return `<tr class="${cls}">`
                     + `<td><strong>${cz(q.start)}</strong> <span class="nalet-sub">${cz(q.start / q.first.unit, 2)}×${tag ? ', ' + tag : ''}</span></td>`
                     + (q.stop
-                        ? `<td>${q.stop}</td><td>${cz(e.cumXp)}</td><td>${cz(e.cumT, 1)}</td><td>${cz(e.cumRate)}</td>`
+                        ? `<td>${q.stop}</td><td>${cz(e.cumXp)}</td><td>${cz(e.cumT)}</td><td>${cz(e.cumRate)}</td>`
                         : '<td>0</td><td>–</td><td>–</td><td>–</td>')
                     + `<td>${extra}</td><td>${q.stop ? `<strong>${cz(q.net)}</strong>` : 'nevyplatí se'}</td></tr>`;
             }).join('');
