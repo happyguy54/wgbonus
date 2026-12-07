@@ -2809,3 +2809,23 @@ input.plot-x {
 .poznatky .nalet-sizes { width: auto; }
 .poznatky .nalet-plan tr.nalet-best td { background: rgba(255, 128, 0, 0.14); }
 .poznatky .nalet-plan tr.nalet-own td:first-child { color: #8fc9ff; }
+
+/* Poznatky tab: the combined round (týl, noční, nálet) */
+.poznatky h2.round-h { margin-top: 36px; padding-top: 18px; border-top: 1px solid #5a3a1a; }
+.poznatky .round-notes { margin-top: 2px; color: #ddd; }
+/* inputs whose placeholder says what empty means ("nepočítám", "neomezeno") */
+.poznatky .plan-grid input.plan-wide { width: 112px; }
+.poznatky .round-notes .round-x { color: #ff6b5b; font-weight: bold; }
+.poznatky .round-fams { width: auto; }
+.poznatky .round-fams td:first-child { text-align: left; white-space: normal; min-width: 220px; max-width: 460px; }
+.poznatky .round-fams td.round-why { text-align: left; white-space: normal; color: #a08a70; }
+.poznatky .round-fams tr.round-no td:first-child,
+.poznatky .round-fams tr.round-no td:first-child strong { color: #a08a70; }
+.poznatky .nalet-plan tr.round-block td { border-top: 1px solid #FF8000; }
+.poznatky .round-run td:nth-child(2) { text-align: left; }
+.poznatky .round-run td:nth-child(4), .poznatky .round-run td:nth-child(5) { white-space: normal; min-width: 150px; }
+.poznatky .round-tag { display: inline-block; min-width: 76px; padding: 0 4px; margin-right: 4px; border-radius: 3px; font-size: 10px; text-align: center; }
+.poznatky .round-tag.ok { background: rgba(120, 200, 120, 0.18); color: #9fdf9f; }
+.poznatky .round-tag.fit { background: rgba(255, 128, 0, 0.18); color: #ffb366; }
+.poznatky .round-tag.ass { background: rgba(255, 107, 91, 0.18); color: #ff9a8d; }
+.poznatky .round-tag.help { background: rgba(143, 201, 255, 0.16); color: #8fc9ff; }
