@@ -28,6 +28,7 @@
         PR_JET: 3.5, PR_BUNKER: 3.5, PR_BASE: 5,
         XP_C: 0.36, XP_FLOOR: 150, XP_CAP: 18000, LINE_CUT: 0.05, MOZEK: 1.25,
         ROBO: 1.2,
+        READY_FLOOR: 40, DOTACE: 2,
         // per level, help valky.htm 6.3.3; abilities multiply (6.3.2)
         GEN: { strateg: 0.05, nacionalista: 0.03, osvoboditel: 0.04 },
     };
@@ -54,6 +55,25 @@
         if (g.nacionalista) m *= 1 + M.GEN.nacionalista * L;
         if (g.osvoboditel && pd > pa) m *= 1 + M.GEN.osvoboditel * L;
         return m;
+    }
+
+    /* Readiness gained by one played turn (the user, 7.12; help 6.2.4 "1–6 %
+     * per turn"): +1 at 90–99 %, +2 at 80–89 %, +3 at 70–79 %, +4 at 60–69 %
+     * (the user expects these two), so +5 and +6 below; never under 40 %. */
+    const readyGain = r => r >= 100 ? 0 : Math.max(1, Math.min(6, 10 - Math.floor(r / 10)));
+
+    /* Turns from readiness r back to the target. Dotace adds +2 in a turn:
+     * 'always', 'never', or 'from90' (the user's habit: play the turns below
+     * 90 % on other things, subsidise only from 90 %, where passive is +1). */
+    function reReady(r, target, dotace) {
+        const goal = Math.min(100, target);
+        let t = 0;
+        while (r < goal && t < 200) {
+            const dot = dotace === 'always' || (dotace !== 'never' && r >= 90);
+            r = Math.min(100, r + readyGain(r) + (dot ? M.DOTACE : 0));
+            t++;
+        }
+        return { turns: t, r };
     }
 
     /* The page's rank rule (attacks.js rankPenalty): −5 % per rank the
@@ -84,7 +104,7 @@
      *   J B Z land S pd hisPct w hisRank        the target (spy report)
      *   yourPct robo strateg nacionalista osvoboditel genLevel econFrom
      *   pa yourRank mozek line war               you
-     *   prod army drop regain target r0          production and readiness
+     *   prod army drop dotace target r0          production and readiness
      *   margin start mode raids cutoff           the plan
      *   sends                                    (tests) jets per raid, fixed */
     function planRound(o) {
@@ -103,7 +123,8 @@
         const yoursAt = (i, pa, pd) => base * (i >= econFrom ? 1 : generalMul(gens, o.genLevel, pa, pd));
 
         const prod = pos(o.prod, 1150), army0 = pos(o.army, null);
-        const drop = pos(o.drop, 3.9), regain = pos(o.regain, 2.2);
+        const drop = pos(o.drop, 4.5);
+        const dotace = ['always', 'never'].includes(o.dotace) ? o.dotace : 'from90';
         const target = pos(o.target, 98), r0 = pos(o.r0, 100);
         const margin = pos(o.margin, 1.2), raids = Math.min(30, Math.round(pos(o.raids, 10)));
         const cutoff = pos(o.cutoff, 80) / 100, refill = o.mode !== 'ready';
@@ -136,8 +157,9 @@
             const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz, A = M.PR_JET * la;
             const xp = xpRaid({ D, A, pa, pd, war, mozek: o.mozek, line: o.line, rankPen });
             const share = army > 0 ? send / army : null;
-            const rAfter = share !== null ? r - drop * share * 10 : null;
-            const readyTurns = rAfter !== null ? Math.max(0, Math.ceil((target - rAfter) / regain - 1e-9)) : 5;
+            const rAfter = share !== null ? Math.max(M.READY_FLOOR, r - drop * share * 10) : null;
+            const rr = rAfter !== null ? reReady(rAfter, target, dotace) : null;
+            const readyTurns = rr ? rr.turns : 5;
             const row = {
                 i, J, B, Z, S, H: n.H, Y: n.Y, unit: n.unit, min: n.min, cap: n.cap, send,
                 strength: send / n.unit, econ: i >= econFrom, lj, lb, lz, la, xp, share, rBefore: r, rAfter,
@@ -159,7 +181,10 @@
             const cost = Math.max(2 + readyTurns, la / prod);
             stock = after + prod * T;
             if (army) army = army - la + prod * T;
-            if (rAfter !== null) r = Math.min(100, rAfter + regain * (T - 2));
+            if (rr) {   // turns past the re-ready (waiting for jets) gain passively only
+                r = rr.r;
+                for (let k = 2 + readyTurns; k < T; k++) r = Math.min(100, r + readyGain(r));
+            }
             if (pa) pa += M.PR_JET * (prod * T - la);
             cumXp += xp || 0; cumT += cost; cumPlayed += T; cumLost += la; cumKilled += lj;
             Object.assign(row, {
@@ -187,7 +212,7 @@
         };
     }
 
-    const api = { planRound, xpRaid, killed, generalMul, rankPenalty, basesEffect, CAP_RATIO, M };
+    const api = { planRound, xpRaid, killed, generalMul, rankPenalty, basesEffect, readyGain, reReady, CAP_RATIO, M };
     if (typeof module === 'object' && module.exports) module.exports = api;
     root.WGPage = api;
     if (typeof document === 'undefined') return;

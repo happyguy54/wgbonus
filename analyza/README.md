@@ -24,8 +24,15 @@ sends: losses within 5 % on every known raid, his jets within 3 %, XP 0.96–1.0
 on raids 1–5 and 0.90–0.94 on 6–9 (the preset's known late-raid low).
 A raid's turn cost = max(2 + re-ready, jets lost ÷ production); re-ready =
 whole turns from the readiness after the raid (drop = 4.5 points per 10 % of
-the army sent, 78k of ~210k → 83 %) back to 98 % at 2.2 points per turn. Both
-readiness numbers are the user's rough readings; the form takes better ones.
+the army sent, 78k of ~210k → 83 %, never below 40 %) back to 98 %. Each
+played turn gives readiness by band (the user, 7.12; help 6.2.4 says 1–6 %
+per turn): +1 at 90–99 %, +2 at 80–89 %, +3 at 70–79 % and +4 at 60–69 % (the
+user's expectation), so +5 / +6 below; dotace adds +2. The user's habit is to
+play turns below 90 % on other things and subsidise only from 90 % (87 % → 98 %
+in 5 turns, as they reported). With it, raids 1–3 of a ghost round are set by
+replacing ~11k jets (~10 turns), and readiness binds only from raid ~5. The
+drop per share is one reading; whether readiness also moves during the 2
+attack turns is unknown (the planner uses the readiness shown after them).
 
 - **His jets lost = 0.0574 × (your jets ÷ his jets)^0.83, at most 16 %** (the
   cap, reached at 3.44× his jets). ±3.2 % over the 13 raids below the cap.

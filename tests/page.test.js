@@ -8,7 +8,7 @@ const GHOST = {
     J: 31448, B: 20663, Z: 2243, land: 16177, S: 99.38, pd: 1793414, hisPct: 465, w: 40, hisRank: 12,
     yourPct: 121.4, robo: true, strateg: true, genLevel: 8, pa: 1095000, yourRank: 12,
     mozek: true, line: true, war: 1,
-    prod: 1150, army: 210000, drop: 4.5, regain: 2.2, target: 98, r0: 100,
+    prod: 1150, army: 210000, drop: 4.5, dotace: 'from90', target: 98, r0: 100,
     margin: 1.2, raids: 10, cutoff: 80,
 };
 const plan = extra => P.planRound(Object.assign({}, GHOST, extra));
@@ -70,12 +70,27 @@ section('the default plan: start at 1.2× and hold it until his cap');
         p.rows.every(r => r.send <= Math.max(r.min, Math.min(p.start, r.cap)) + 1e-6));
     ok('raids 1–3 the same, then his cap', p.rows[1].send === p.rows[0].send && p.rows[3].atCap);
     eq('raid 1: 36 % of the army → readiness ~83.7 %', p.rows[0].rAfter, 100 - 4.5 * 10 * p.start / 210000, 1e-9);
-    eq('…7 turns to get back to 98 %', p.rows[0].readyTurns, 7);
+    eq('…7 turns back to 98 % (4 passive to 91.7, 3 with dotace)', p.rows[0].readyTurns, 7);
+    eq('dotace every turn: 5', plan({ dotace: 'always' }).rows[0].readyTurns, 5);
     p.rows.forEach(r => eq(`raid ${r.i}: cost = max(2 + re-ready, losses ÷ production)`, r.cost, Math.max(2 + r.readyTurns, r.la / 1150), 1e-9));
     ok('XP per turn = XP ÷ cost', p.rows.every(r => Math.abs(r.xpPerTurn - r.xp / r.cost) < 1e-9));
     ok('stop between raid 5 and 9 of 10', p.stop >= 5 && p.stop <= 9);
     ok('the raid after the stop is below 80 % of the best', p.rows[p.stop].xpPerTurn < 0.8 * p.best);
 }
+
+section('readiness: passive gain by band, dotace +2, floor 40 %');
+eq('99 % → +1', P.readyGain(99.5), 1);
+eq('90 % → +1', P.readyGain(90), 1);
+eq('89.9 % → +2', P.readyGain(89.9), 2);
+eq('75 % → +3', P.readyGain(75), 3);
+eq('62 % → +4', P.readyGain(62), 4);
+eq('45 % → +6 (help: at most 6)', P.readyGain(45), 6);
+eq('100 % → nothing', P.readyGain(100), 0);
+eq('87 % → 98 %, dotace from 90: 5 turns (the user\'s 2 + 5)', P.reReady(87, 98, 'from90').turns, 5);
+eq('83 % → 98 %, dotace every turn: 5 turns', P.reReady(83, 98, 'always').turns, 5);
+eq('83 % → 98 %, no dotace: 11 turns', P.reReady(83, 98, 'never').turns, 11);
+eq('already there: 0 turns', P.reReady(98.5, 98, 'from90').turns, 0);
+eq('sending 3× the army still leaves 40 %', plan({ army: 25000 }).rows[0].rAfter, 40);
 
 section('switching to the economic general');
 {
