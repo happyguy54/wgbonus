@@ -9,8 +9,23 @@ committed.
 ## Nálety: how many jets to send (2026-12-07)
 
 From #95's 63 nálety on #76 .ghost (30.11.–7.12.), six rounds, with a spy
-report (infiltrovat vládu) before each 6.12 and 7.12 round. The rules are on the page's Poznatky tab and in
-its calculator (`page.js`, `tests/page.test.js`).
+report (infiltrovat vládu) before each 6.12 and 7.12 round. The page's
+Poznatky tab plays a whole round with these laws (`page.js` planRound,
+`tests/page.test.js`): per raid the jets to send, his and your losses, the XP
+(nálet preset "(4.12)"), readiness and the turns it costs.
+
+**Planner calibration (7.12 evening).** With the user's own bonus numbers (his
++465 % from the calculator at weapons 40 %, decaying with his bases and
+spokojenost; yours +121 % × Robokracie 1.2 × Stratég 8 = ×3.72, ÷1.40 on the
+economic-general raids), the loss constant is 0.208: the 7 raids of 7.12 with a
+known send sit at 0.985–1.043, both generals alike. Bunkers destroyed = 0.97 %
+of the jets sent (0.94–1.02 %), at most 4 % of his. Replaying 7.12 with the
+sends: losses within 5 % on every known raid, his jets within 3 %, XP 0.96–1.04
+on raids 1–5 and 0.90–0.94 on 6–9 (the preset's known late-raid low).
+A raid's turn cost = max(2 + re-ready, jets lost ÷ production); re-ready =
+whole turns from the readiness after the raid (drop = 4.5 points per 10 % of
+the army sent, 78k of ~210k → 83 %) back to 98 % at 2.2 points per turn. Both
+readiness numbers are the user's rough readings; the form takes better ones.
 
 - **His jets lost = 0.0574 × (your jets ÷ his jets)^0.83, at most 16 %** (the
   cap, reached at 3.44× his jets). ±3.2 % over the 13 raids below the cap.
@@ -24,7 +39,7 @@ its calculator (`page.js`, `tests/page.test.js`).
   yours)^1.2**, ±5.6 % over 34 raids (one constant per round). The economic
   general (no Stratég 8, ÷1.40) costs ~1.5× the jets for the same kills.
 - **Winning** (help 6.2.2): your jets × bonus must beat (his jets + ½ bunkers) ×
-  his bonus. Every raid opened at 1.18–1.30× and won; the page asks for 1.25×.
+  his bonus. Every raid opened at 1.18–1.30× and won; the page uses 1.2× (the user).
   Late in a round with the economic general that minimum is above his cap, so
   send the minimum.
 - **Turns:** a big raid drops readiness to ~87 %, and the user re-readies to

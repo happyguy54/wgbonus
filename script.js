@@ -370,7 +370,7 @@ function appendSummaryTable(container, summaryData, baseUrl) {
         + icon(`p=rozvedka&amp;s=rozvedka&amp;target=${zemeNumber}`, 'agent.gif', 'Rozvědka')
         + icon(`p=valka&amp;s=rakety&amp;target=${zemeNumber}`, 'rocket.gif', 'Rakety')
         + country(zemeNumber, zemeName, zemeAli, zemePerson, zemeRole) + stars(zemeStars)
-        + `<br>${escHtml(data['Prestiž'])}<br>${escHtml(data['Typ zprávy'])}<br>${escHtml(data['Datum'])}<br>`
+        + `<br><span id="spyPrestiz">${escHtml(data['Prestiž'])}</span><br>${escHtml(data['Typ zprávy'])}<br>${escHtml(data['Datum'])}<br>`
         + (odNumber
             ? icon(`p=mail&amp;to_id=${odNumber}`, 'mail.gif', 'Pošta')
               + country(odNumber, odName, odAli, odPerson, odRole) + stars(odStars)
@@ -855,7 +855,9 @@ function calculateBonusForUnits(jednotky) {
     };
 
     const defMul = 1 + defenderPct / 100;
-    const atkMul = 1 + attackerPct / 100;
+    const roboEl = document.getElementById('robokracieUtok');
+    const atkRobo = !!(roboEl && roboEl.checked) && ROBO_UTOKY.includes(utokId);
+    const atkMul = (1 + attackerPct / 100) * (atkRobo ? 1.2 : 1);
 
     // Per defending unit: raw count, strength once every bonus is applied,
     // and how many attacking units that strength demands.
@@ -921,7 +923,9 @@ function calculateBonusForUnits(jednotky) {
     // line used to end "= ×0.8615" while the table needed ×1.1372.
     const pct = x => { const v = Math.round((x - 1) * 1000) / 10; return `${v >= 0 ? '+' : ''}${v} %`; };
     const defText = `obrana ×${defMul.toFixed(4)} (${defenderPct >= 0 ? '+' : ''}${defenderPct} %)`;
-    const atkText = `útok ×${atkMul.toFixed(4)} (${attackerPct >= 0 ? '+' : ''}${attackerPct} %)`;
+    const atkText = atkRobo
+        ? `útok ×${(1 + attackerPct / 100).toFixed(4)} (${attackerPct >= 0 ? '+' : ''}${attackerPct} %) × 1,2 Robokracie = ×${atkMul.toFixed(4)}`
+        : `útok ×${atkMul.toFixed(4)} (${attackerPct >= 0 ? '+' : ''}${attackerPct} %)`;
     let explain;
     if (single && parts[0].mul !== 1) {
         const full = defMul * parts[0].mul;
@@ -1089,6 +1093,11 @@ function createAttackDefenseTable(jednotky, finalBonus) {
     return table;
 }
 
+const ROBO_KEY = 'wgbonus.robokracieUtok';
+/* Robokracie: +20 % in attack and defence, only in noční tažení, bombardování
+ * and taktický nálet (help vlady.htm 5.3). */
+const ROBO_UTOKY = ['nocni', 'nalet'];
+
 function appendBonusCalculationTable(container, jednotky, tacticalDefense) {
     const G = window.WGGovernments;
     const table = document.createElement('table');
@@ -1114,9 +1123,14 @@ function appendBonusCalculationTable(container, jednotky, tacticalDefense) {
             </td>
         </tr>
         <tr>
+            <td class="rname l"><label for="robokracieUtok">Robokracie útočníka:</label></td>
+            <td class="rdata r"><input id="robokracieUtok" type="checkbox"> ×1,2</td>
+        </tr>
+        <tr>
             <td colspan="2" class="formula-note l">
                 Zadejte svůj bonus v procentech (např. 182 = x2,82).
                 Bránící jednotky a jejich podíl určuje typ útoku.
+                Robokracie přidává útočníkovi +20 % jen v nočním tažení a taktickém náletu (nápověda 5.3).
             </td>
         </tr>
     `;
@@ -1132,4 +1146,11 @@ function appendBonusCalculationTable(container, jednotky, tacticalDefense) {
     const rerun = () => calculateBonusForUnits(jednotky);
     tbody.querySelector('#typUtoku').addEventListener('change', rerun);
     tbody.querySelector('#zadajBonus').addEventListener('input', rerun);
+    // The attacker's Robokracie is remembered: it is the user's own government.
+    const robo = tbody.querySelector('#robokracieUtok');
+    try { robo.checked = localStorage.getItem(ROBO_KEY) === '1'; } catch (e) { /* blocked */ }
+    robo.addEventListener('change', () => {
+        try { localStorage.setItem(ROBO_KEY, robo.checked ? '1' : '0'); } catch (e) { /* blocked */ }
+        rerun();
+    });
 }

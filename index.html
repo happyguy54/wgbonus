@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Výpočet Bonusů</title>
-    <link rel="stylesheet" href="styles.css?v=202612071500">
+    <link rel="stylesheet" href="styles.css?v=202612071900">
     <script>
         // Function to delete all cookies
         function deleteAllCookies() {
@@ -23,7 +23,7 @@
 </head>
 <body>
 <script src="governments.js?v=202611041323"></script>
-<script src="script.js?v=202611161200"></script>
+<script src="script.js?v=202612071900"></script>
 
 <nav class="page-tabs" role="tablist">
     <button type="button" class="page-tab" data-tab="bonus" role="tab">Bonus</button>
@@ -144,48 +144,74 @@ Výzkum vesmíru 	16696
 
 <section id="tab-poznatky" class="page-panel" role="tabpanel" hidden>
 <div class="formula-builder poznatky">
-    <h2>Poznatky — taktické nálety</h2>
-    <p class="formula-hint">Z náletů #95 na #76 (.ghost), 30. 11. – 7. 12. 2026. Jiný cíl nebo jiný typ útoku může vyjít jinak.</p>
-
-    <h3>Kolik stíhaček poslat</h3>
-    <form id="naletCalc" class="nalet-calc" autocomplete="off">
+    <h2>Příprava kola — taktický nálet</h2>
+    <p class="formula-hint">Celé kolo náletů na jeden cíl: kolik stíhaček poslat v každém útoku, co zničíte a co ztratíte, kolik XP čekat a kolik tahů vás každý útok stojí.
+    Zákony jsou z náletů #95 na .ghosta (30. 11. – 7. 12. 2026); na kole ze 7. 12. sedí vaše ztráty na ±2 % a XP na −10 až +4 % (pozdní útoky vycházejí v modelu níž). Jiný cíl nebo typ útoku může vyjít jinak.</p>
+    <p><button type="button" class="submit" id="planImport">Načíst cíl z karty Bonus</button> <span id="planImportMsg" class="formula-hint"></span></p>
+    <form id="planForm" class="plan-form" autocomplete="off">
+    <div class="plan-grid">
         <table class="vis_tbl">
-            <tr><td class="rname l"><label for="nal_J">Jeho stíhačky</label></td>
-                <td class="rdata r"><input id="nal_J" name="nal_J" type="number" min="0" class="formula-input"></td></tr>
-            <tr><td class="rname l"><label for="nal_B">Jeho bunkry</label></td>
-                <td class="rdata r"><input id="nal_B" name="nal_B" type="number" min="0" class="formula-input"></td></tr>
-            <tr><td class="rname l"><label for="nal_hisPct">Jeho bonus v taktické obraně (%)</label></td>
-                <td class="rdata r"><input id="nal_hisPct" name="nal_hisPct" type="number" class="formula-input" placeholder="465"></td></tr>
-            <tr><td class="rname l"><label for="nal_yourPct">Váš bonus v taktickém útoku (%)</label></td>
-                <td class="rdata r"><input id="nal_yourPct" name="nal_yourPct" type="number" class="formula-input" placeholder="210"></td></tr>
-            <tr><td class="rname l"><label for="nal_robo">Robokracie (stíhačky ×1,2)</label></td>
-                <td class="rdata r"><input id="nal_robo" name="nal_robo" type="checkbox" checked></td></tr>
-            <tr><td class="rname l"><label for="nal_econ">Ekonomický generál (bez Stratéga, ÷1,40)</label></td>
-                <td class="rdata r"><input id="nal_econ" name="nal_econ" type="checkbox"></td></tr>
-            <tr><td class="rname l"><label for="nal_stock">Vaše stíhačky teď (nepovinné)</label></td>
-                <td class="rdata r"><input id="nal_stock" name="nal_stock" type="number" min="0" class="formula-input"></td></tr>
-            <tr><td class="rname l"><label for="nal_margin">Rezerva nad jeho silou</label></td>
-                <td class="rdata r"><select id="nal_margin" name="nal_margin" class="formula-input">
-                    <option value="1.2">1,2× (nejmenší vyzkoušená)</option>
-                    <option value="1.25" selected>1,25× (doporučeno)</option>
-                    <option value="1.3">1,3×</option>
-                </select></td></tr>
+            <tr><th colspan="2">Cíl (zpráva z rozvědky)</th></tr>
+            <tr><td class="rname l"><label for="pl_J">Stíhačky</label></td><td class="rdata r"><input id="pl_J" name="J" type="number" step="1" value="31448" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_B">Bunkry</label></td><td class="rdata r"><input id="pl_B" name="B" type="number" step="1" value="20663" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_Z">Vojenské základny</label></td><td class="rdata r"><input id="pl_Z" name="Z" type="number" step="1" value="2243" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_land">Rozloha (km²)</label></td><td class="rdata r"><input id="pl_land" name="land" type="number" step="1" value="16177" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_S">Spokojenost (%)</label></td><td class="rdata r"><input id="pl_S" name="S" type="number" step="any" value="99.38" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_pd">Prestiž</label></td><td class="rdata r"><input id="pl_pd" name="pd" type="number" step="1" value="1793414" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_hisPct">Jeho taktická obrana (%)</label><div class="plan-hint">karta Bonus → Bonus % taktický u obrany</div></td><td class="rdata r"><input id="pl_hisPct" name="hisPct" type="number" step="any" value="465" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_w">Síla zbraní – efekt (%)</label><div class="plan-hint">jen pro pokles jeho bonusu během kola</div></td><td class="rdata r"><input id="pl_w" name="w" type="number" step="any" value="40" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_hisRank">Hodnost</label></td><td class="rdata r"><input id="pl_hisRank" name="hisRank" type="number" step="1" value="12" class="formula-input"></td></tr>
         </table>
+        <table class="vis_tbl">
+            <tr><th colspan="2">Vy</th></tr>
+            <tr><td class="rname l"><label for="pl_yourPct">Bonus útoku bez generála (%)</label><div class="plan-hint">normální bonus z Válka → Útok (Stratég zvedá jen taktický); +210 % taktický se Stratégem 8 = +121 %</div></td><td class="rdata r"><input id="pl_yourPct" name="yourPct" type="number" step="any" value="121" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_robo">Robokracie (stíhačky ×1,2)</label></td><td class="rdata r"><input id="pl_robo" name="robo" type="checkbox" checked></td></tr>
+            <tr><td class="rname l"><label for="pl_strateg">Stratég (+5 % za úroveň, taktické útoky)</label></td><td class="rdata r"><input id="pl_strateg" name="strateg" type="checkbox" checked></td></tr>
+            <tr><td class="rname l"><label for="pl_nacionalista">Nacionalista (+3 % za úroveň)</label></td><td class="rdata r"><input id="pl_nacionalista" name="nacionalista" type="checkbox"></td></tr>
+            <tr><td class="rname l"><label for="pl_osvoboditel">Osvoboditel (+4 % za úroveň proti prestižnější zemi)</label></td><td class="rdata r"><input id="pl_osvoboditel" name="osvoboditel" type="checkbox"></td></tr>
+            <tr><td class="rname l"><label for="pl_genLevel">Úroveň generála</label></td><td class="rdata r"><input id="pl_genLevel" name="genLevel" type="number" step="1" value="8" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_econFrom">Bez útočného generála od útoku č.</label><div class="plan-hint">např. když přepnete na ekonomického</div></td><td class="rdata r"><input id="pl_econFrom" name="econFrom" type="number" step="1" value="" class="formula-input" min="1" placeholder="nikdy"></td></tr>
+            <tr><td class="rname l"><label for="pl_pa">Vaše prestiž</label></td><td class="rdata r"><input id="pl_pa" name="pa" type="number" step="1" value="1095000" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_yourRank">Vaše hodnost</label></td><td class="rdata r"><input id="pl_yourRank" name="yourRank" type="number" step="1" value="12" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_mozek">Tajemství mozku (×1,25)</label></td><td class="rdata r"><input id="pl_mozek" name="mozek" type="checkbox" checked></td></tr>
+            <tr><td class="rname l"><label for="pl_line">Za čarou (XP nad prestiží, −5 %)</label></td><td class="rdata r"><input id="pl_line" name="line" type="checkbox" checked></td></tr>
+            <tr><td class="rname l"><label for="pl_war">Válka</label></td><td class="rdata r"><select id="pl_war" name="war" class="formula-input"><option value="1" selected>válka</option><option value="1.1">1. hodina (+10 %)</option><option value="0.5">čerstvá (½)</option><option value="0.3333333">bez války (⅓)</option></select></td></tr>
+        </table>
+        <table class="vis_tbl">
+            <tr><th colspan="2">Výroba a připravenost</th></tr>
+            <tr><td class="rname l"><label for="pl_prod">Výroba stíhaček za tah</label></td><td class="rdata r"><input id="pl_prod" name="prod" type="number" step="1" value="1150" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_army">Vaše armáda celkem (jednotek)</label><div class="plan-hint">podíl poslaných z celé armády určuje pokles připravenosti</div></td><td class="rdata r"><input id="pl_army" name="army" type="number" step="1" value="210000" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_drop">Pokles připravenosti na 10 % armády (body)</label><div class="plan-hint">78k z ~210k (37 %) → 83 %</div></td><td class="rdata r"><input id="pl_drop" name="drop" type="number" step="any" value="4.5" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_regain">Návrat připravenosti za tah (body)</label><div class="plan-hint">87 → 98 % za 5 tahů</div></td><td class="rdata r"><input id="pl_regain" name="regain" type="number" step="any" value="2.2" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_target">Útočit od připravenosti (%)</label></td><td class="rdata r"><input id="pl_target" name="target" type="number" step="any" value="98" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_r0">Připravenost před 1. útokem (%)</label></td><td class="rdata r"><input id="pl_r0" name="r0" type="number" step="any" value="100" class="formula-input"></td></tr>
+        </table>
+        <table class="vis_tbl">
+            <tr><th colspan="2">Plán</th></tr>
+            <tr><td class="rname l"><label for="pl_margin">Rezerva nad jeho silou (×)</label><div class="plan-hint">výhra: vaše stíhačky × váš bonus > (jeho stíhačky + ½ bunkrů) × jeho bonus</div></td><td class="rdata r"><input id="pl_margin" name="margin" type="number" step="any" value="1.2" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_start">Začít s (stíhaček)</label><div class="plan-hint">prázdné = nejmenší bezpečný počet</div></td><td class="rdata r"><input id="pl_start" name="start" type="number" step="1" value="" class="formula-input" placeholder="rezerva × jeho síla"></td></tr>
+            <tr><td class="rname l"><label for="pl_mode">Mezi útoky stíhačky</label><div class="plan-hint">doplnit na start, nebo jen dopřipravit a poslat, co zbylo</div></td><td class="rdata r"><select id="pl_mode" name="mode" class="formula-input"><option value="refill" selected>doplnit</option><option value="ready">nedoplňovat</option></select></td></tr>
+            <tr><td class="rname l"><label for="pl_raids">Počet útoků</label></td><td class="rdata r"><input id="pl_raids" name="raids" type="number" step="1" value="10" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_cutoff">Konec pod (% nejlepšího XP za tah)</label></td><td class="rdata r"><input id="pl_cutoff" name="cutoff" type="number" step="1" value="80" class="formula-input"></td></tr>
+        </table>
+    </div>
     </form>
-    <div id="naletOut" class="formula-hint"></div>
-    <p class="formula-hint">Po každém útoku odečtěte z jeho stíhaček a bunkrů, co zpráva hlásí jako zničené. Jeho bonus během kola klesá (spokojenost, základny), takže počítat s bonusem ze začátku kola je bezpečné.</p>
+    <div id="planOut" class="plan-out"></div>
 
-    <h3>Pravidla</h3>
-    <ul class="poznatky-list">
-        <li><strong>Výhra:</strong> vaše stíhačky × váš bonus musí převýšit (jeho stíhačky + ½ bunkrů) × jeho bonus. Všechny dosavadní nálety začínaly na 1,18–1,30násobku a vyhrály; posílejte aspoň 1,25násobek.</li>
-        <li><strong>Jeho ztráty závisí jen na počtu stíhaček:</strong> ztratí 0,057 × (vaše stíhačky ÷ jeho stíhačky)<sup>0,83</sup> svých stíhaček, nejvýš 16 % za útok. Strop je při 3,44násobku jeho stíhaček; bonus ani bunkry na to vliv nemají. Víc než strop neposílejte, stíhačky navíc jen zvýší vaše ztráty.</li>
-        <li><strong>Vaše ztráty závisí hlavně na bonusu:</strong> rostou s poslanými stíhačkami<sup>0,72</sup> × (jeho stíhačky + ½ bunkrů)<sup>0,22</sup> × (jeho bonus ÷ váš bonus)<sup>1,2</sup> (±6 % na útok). Ekonomický generál (÷1,40) znamená ~1,5× ztráty, zabije ale stejně.</li>
-        <li><strong>Zásoba:</strong> na začátku kola stačí tolik, aby první útok měl 1,25násobek jeho síly. Pak posílejte vše, co máte, mezi útoky jen dopřipravte (2 + 5 tahů); jakmile je jeho strop níž, posílejte strop. Větší zásoba přidá jen ~4 % XP z kola a stojí tahy výroby, žold a delší dopřipravení.</li>
-        <li><strong>Tahy:</strong> každý útok stojí to delší ze 7 tahů (2 útok + 5 dopřipravení) a ztrát ÷ výroba (1 150 stíhaček za tah). XP za tah ≈ výroba × XP na ztracenou stíhačku: ~1,45 se silným generálem, ~1,2 s ekonomickým.</li>
-        <li><strong>Konec kola:</strong> když vaše ztráty za útok klesnou pod to, co vyrobíte během dopřipravení (~8k), XP za tah klesá. Proti .ghostovi s ~31k stíhačkami kolo ukončete po 5.–6. útoku (zbývá mu ~13k); větší cíl dá víc dobrých útoků.</li>
-        <li><strong>Obránce:</strong> za útok mu klesne spokojenost o 14 % z (spokojenost − 60), přesně 5 % základen a 3–4 % bunkrů (nejvýš 4 %). Jeho bonus tím klesá: 80 % spokojenosti a 1 700 základen ≈ −11 %. Jeho XP z obrany je ~0,4 vašeho za útok, s ekonomickým generálem o trochu víc.</li>
-        <li><strong>Zkušenosti:</strong> vzorec (presety „4.12“) je v záložce Útoky nad grafem; na náletech ze 7. 12. sedí na 0,96–1,08.</li>
-    </ul>
+    <details class="page-collapse plan-how">
+        <summary>Jak se to počítá</summary>
+        <ul class="poznatky-list">
+            <li><strong>Váš bonus</strong> = (1 + bonus bez generála) × Robokracie 1,2 × Stratég (1 + 0,05 × úroveň) × Nacionalista (1 + 0,03 × úroveň) × Osvoboditel (1 + 0,04 × úroveň, jen proti prestižnější zemi). Schopnosti generála se násobí (nápověda 6.3). Bez útočného generála (ekonomický) zůstane jen první část.</li>
+            <li><strong>Výhra:</strong> vaše stíhačky × váš bonus &gt; (jeho stíhačky + ½ bunkrů) × jeho bonus. Posílá se aspoň rezerva × tato hranice (1,2×; všechny nálety od 1,18× vyhrály).</li>
+            <li><strong>Kolik posílat:</strong> každý útok stejně jako první, dokud jeho strop (3,44 × jeho stíhačky) nespadne níž; pak strop. Když je strop pod bezpečnou hranicí (pozdě v kole, slabší bonus), pošle se hranice.</li>
+            <li><strong>Jeho ztráty:</strong> stíhačky 0,0574 × (vaše ÷ jeho stíhačky)<sup>0,83</sup>, nejvýš 16 % (bonus na to vliv nemá); bunkry 0,97 % poslaných stíhaček, nejvýš 4 %; základny 5 %; spokojenost −14 % z (spokojenost − 60). Jeho bonus podle toho klesá (základny a spokojenost).</li>
+            <li><strong>Vaše ztráty:</strong> 0,208 × poslané<sup>0,72</sup> × (jeho stíhačky + ½ bunkrů)<sup>0,22</sup> × (jeho bonus ÷ váš)<sup>1,2</sup>. Na 7. 12. ±2 % se Stratégem i bez něj.</li>
+            <li><strong>XP:</strong> preset „taktický nálet (4.12)“ ze záložky Útoky (ztracená prestiž: stíhačka a bunkr 3,5, základna 5).</li>
+            <li><strong>Připravenost:</strong> klesne o (pokles na 10 %) × podíl poslaných z armády; dopřipravení = celé tahy, než se vrátí na cíl.</li>
+            <li><strong>Tahy útoku</strong> = to delší z: 2 tahy útoku + dopřipravení, nebo ztráty ÷ výroba (tahy, které ztracené stíhačky znovu vyrobí). XP za tah = XP ÷ tyto tahy.</li>
+            <li><strong>Konec kola:</strong> před prvním útokem po tom nejlepším, kdy XP za tah klesne pod zvolené % nejlepšího útoku a zůstane tam i v dalším.</li>
+        </ul>
+    </details>
 </div>
 </section>
 
@@ -193,6 +219,6 @@ Výzkum vesmíru 	16696
 <script src="attacks.js?v=202612041200"></script>
 <script src="formula-ui.js?v=202611261200"></script>
 <script src="attacks-ui.js?v=202612071500"></script>
-<script src="page.js?v=202612071500"></script>
+<script src="page.js?v=202612071900"></script>
 </body>
 </html>

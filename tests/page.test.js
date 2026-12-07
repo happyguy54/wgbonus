@@ -1,8 +1,17 @@
-/* The "Kolik stíhaček poslat" calculator on the Poznatky tab (page.js).
- * Numbers are #95's nálety on .ghost from 7.12.2026.
+/* The nálet round planner on the Poznatky tab (page.js).
+ * Numbers are #95's nálety on .ghost from 7.12.2026 (spy report 11:59).
  */
 const P = require('../page.js');
 const { ok, eq, section, done } = require('./helpers').harness();
+
+const GHOST = {
+    J: 31448, B: 20663, Z: 2243, land: 16177, S: 99.38, pd: 1793414, hisPct: 465, w: 40, hisRank: 12,
+    yourPct: 121.4, robo: true, strateg: true, genLevel: 8, pa: 1095000, yourRank: 12,
+    mozek: true, line: true, war: 1,
+    prod: 1150, army: 210000, drop: 4.5, regain: 2.2, target: 98, r0: 100,
+    margin: 1.2, raids: 10, cutoff: 80,
+};
+const plan = extra => P.planRound(Object.assign({}, GHOST, extra));
 
 section('his cap: 16 % of his jets at ~3.44× his jets');
 eq('cap ratio', P.CAP_RATIO, 3.44, 0.01);
@@ -10,40 +19,94 @@ eq('at the cap he loses 16 %', P.killed(3.44 * 10000, 10000), 1600, 5);
 eq('above the cap still 16 %', P.killed(60000, 14330), 0.16 * 14330, 1e-6);
 eq('7.12 raid 1: 78k vs 31 448 jets ≈ 3.8k killed (3 830 seen)', P.killed(78000, 31448), 3830, 150);
 
-section('start of the 7.12 round, strong general');
+section('generals multiply (help 6.3)');
+eq('Stratég 8 = ×1.40', P.generalMul({ strateg: true }, 8, 1, 2), 1.4, 1e-12);
+eq('help example: Osvoboditel 5 and Stratég 5 = ×1.5', P.generalMul({ strateg: true, osvoboditel: true }, 5, 1, 2), 1.5, 1e-12);
+eq('Nacionalista 5 + Osvoboditel 5 = 1.15 × 1.20', P.generalMul({ nacionalista: true, osvoboditel: true }, 5, 1, 2), 1.38, 1e-12);
+eq('Osvoboditel does nothing against a less prestigious country', P.generalMul({ osvoboditel: true }, 5, 2, 1), 1, 1e-12);
+eq('no attack general (economic) = ×1', P.generalMul({}, 10, 1, 2), 1, 1e-12);
+
+section('XP: the nálet preset (4.12)');
 {
-    const p = P.naletPlan({ J: 31448, B: 20663, hisPct: 465, yourPct: 210, robo: true, econ: false, margin: 1.25 });
-    eq('your bonus ×3.72', p.yours, 3.72, 1e-9);
-    eq('his strength in your jets', p.unit, (31448 + 20663 / 2) * 5.65 / 3.72, 1e-6);
-    eq('at least 1.25× ≈ 79.3k', p.min, 79318, 50);
-    eq('his cap ≈ 108k', p.cap, 3.44 * 31448, 300);
-    ok('no stock given: a range, no single number', p.send === null && !p.short);
-    const q = P.naletPlan({ J: 31448, B: 20663, hisPct: 465, yourPct: 210, robo: true, margin: 1.25, stock: 70000 });
-    ok('70k is short of 1.25×', q.short && q.send === null);
-    const r = P.naletPlan({ J: 31448, B: 20663, hisPct: 465, yourPct: 210, robo: true, margin: 1.2, stock: 78000 });
-    eq('78k at 1.2×: send all of it', r.send, 78000);
-    eq('…which is ~1.23× his strength', r.strength, 1.229, 0.005);
+    // 7.12 12:08:31: he lost 3 830 jets, 766 bunkers, 112 bases; you 11 788 jets; 16 502 XP
+    const D = 3.5 * (3830 + 766) + 5 * 112, A = 3.5 * 11788;
+    const x = P.xpRaid({ D, A, pa: 1095000, pd: 1793000, war: 1, mozek: true, line: true });
+    eq('raid 1 ≈ 16.5k (16 502 seen)', x, 16502, 0.01 * 16502);
+    ok('no prestiž, no XP', P.xpRaid({ D, A, pa: 0, pd: 1793000 }) === null);
+    const big = P.xpRaid({ D: 40000, A: 60000, pa: 1e6, pd: 1e6, war: 1 });
+    eq('above 18k only half counts', big, 18000 + 0.5 * (0.36 * 60000 - 18000), 1e-6);
+    eq('rank rule: 12 vs 9 = −10 %', P.rankPenalty(12, 9), -10);
+    eq('rank rule: a lead of 1 is free', P.rankPenalty(12, 11), 0);
+    const plain = P.xpRaid({ D, A, pa: 1095000, pd: 1793000, war: 1 });
+    const both = P.xpRaid({ D, A, pa: 1095000, pd: 1793000, war: 1, line: true, rankPen: -10 });
+    eq('line cut and rank rule: only the lower one counts', both / plain, 0.9, 1e-9);
 }
 
-section('late in the round, economic general: winning safely needs more than his cap');
+section('replay of 7.12 with the jets really sent (raids 4–5 assumed)');
 {
-    const p = P.naletPlan({ J: 14330, B: 16994, hisPct: 404, yourPct: 210, robo: true, econ: true, margin: 1.25, stock: 70000 });
-    eq('economic general ÷1.40', p.yours, 3.72 / 1.4, 1e-9);
-    ok('cap below the safe minimum', p.capBelowMin);
-    eq('send the minimum ≈ 54k (60k was sent)', p.send, 54100, 300);
+    const lost = [11788, 11026, 10446, 14507, 13676, 11629, 9889, 8731, 7893];
+    const xp = [16502, 16039, 15684, 16461, 15504, 14205, 12195, 10643, 9332];
+    const killedSeen = [3830, 3700, 3608, 3250, 2730];
+    const p = plan({ econFrom: 4, raids: 9, sends: [78000, 76680, 76613, 76000, 72000, 60000, 55000, 49500, 45000] });
+    ok('9 raids', p.rows.length === 9);
+    p.rows.forEach((r, k) => {
+        if (k === 3 || k === 4) return;            // sends not known
+        eq(`raid ${k + 1}: your losses within 5 %`, r.la / lost[k], 1, 0.05);
+    });
+    p.rows.slice(0, 5).forEach((r, k) => eq(`raid ${k + 1}: his jets lost within 3 %`, r.lj / killedSeen[k], 1, 0.03));
+    p.rows.slice(0, 3).forEach((r, k) => eq(`raid ${k + 1}: XP within 5 %`, r.xp / xp[k], 1, 0.05));
+    eq('economic raids: your bonus ÷1.40', p.rows[5].Y, p.rows[0].Y / 1.4, 1e-9);
+    eq('his bonus falls to ~+378 % by raid 9 (user: ~+404 % after 5–6)', p.rows[8].H, 4.78, 0.03);
 }
 
-section('strong general late in the round: send his cap, not all you have');
+section('the default plan: start at 1.2× and hold it until his cap');
 {
-    const p = P.naletPlan({ J: 14330, B: 16994, hisPct: 404, yourPct: 210, robo: true, margin: 1.25, stock: 70000 });
-    ok('cap above the minimum', !p.capBelowMin);
-    eq('send the cap ≈ 49k', p.send, 3.44 * 14330, 200);
+    const p = plan({});
+    const unit = (31448 + 20663 / 2) * 5.65 / (2.214 * 1.2 * 1.4);
+    eq('start = 1.2 × his strength ≈ 76.2k', p.start, 1.2 * unit, 0.001 * unit);
+    eq('raid 1 at exactly 1.2×', p.rows[0].strength, 1.2, 1e-9);
+    ok('every raid at least 1.2×', p.rows.every(r => r.strength >= 1.2 - 1e-9));
+    ok('never more than the start or his cap (unless the minimum needs it)',
+        p.rows.every(r => r.send <= Math.max(r.min, Math.min(p.start, r.cap)) + 1e-6));
+    ok('raids 1–3 the same, then his cap', p.rows[1].send === p.rows[0].send && p.rows[3].atCap);
+    eq('raid 1: 36 % of the army → readiness ~83.7 %', p.rows[0].rAfter, 100 - 4.5 * 10 * p.start / 210000, 1e-9);
+    eq('…7 turns to get back to 98 %', p.rows[0].readyTurns, 7);
+    p.rows.forEach(r => eq(`raid ${r.i}: cost = max(2 + re-ready, losses ÷ production)`, r.cost, Math.max(2 + r.readyTurns, r.la / 1150), 1e-9));
+    ok('XP per turn = XP ÷ cost', p.rows.every(r => Math.abs(r.xpPerTurn - r.xp / r.cost) < 1e-9));
+    ok('stop between raid 5 and 9 of 10', p.stop >= 5 && p.stop <= 9);
+    ok('the raid after the stop is below 80 % of the best', p.rows[p.stop].xpPerTurn < 0.8 * p.best);
 }
 
-section('missing inputs');
-ok('no jets → null', P.naletPlan({ J: 0, B: 1, hisPct: 400, yourPct: 200 }) === null);
-ok('blank bonus fields → null (not 0 %)', P.naletPlan({ J: 1000, B: 1, hisPct: '', yourPct: '' }) === null);
-ok('a real 0 % bonus is fine', P.naletPlan({ J: 1000, B: 0, hisPct: 0, yourPct: 0 }) !== null);
-ok('nonsense bonus → null', P.naletPlan({ J: 1000, B: 1, hisPct: 'x', yourPct: 200 }) === null);
+section('switching to the economic general');
+{
+    const a = plan({}), b = plan({ econFrom: 4 });
+    ok('raids 1–3 unchanged', b.rows[2].xp === a.rows[2].xp);
+    eq('raid 4: the minimum is 1.40× higher', b.rows[3].min / a.rows[3].min, 1.4, 1e-9);
+    ok('raid 4 loses more and costs more turns', b.rows[3].la > a.rows[3].la * 1.3 && b.rows[3].cost > a.rows[3].cost);
+    ok('lower XP per turn over the round', b.rows[b.stop - 1].cumRate < a.rows[a.stop - 1].cumRate);
+}
+
+section('"jen dopřipravit": send what is left, never below 1.2×');
+{
+    const p = plan({ mode: 'ready' });
+    ok('raid 2 sends less than raid 1', p.rows[1].send < p.rows[0].send);
+    ok('still at least 1.2× in every raid', p.rows.every(r => r.strength >= 1.2 - 1e-9));
+    ok('raid 1 played only 2 + re-ready turns', p.rows[0].T === 2 + p.rows[0].readyTurns);
+}
+
+section('inputs');
+ok('no jets → null', P.planRound(Object.assign({}, GHOST, { J: '' })) === null);
+ok('blank bonus → null', P.planRound(Object.assign({}, GHOST, { yourPct: '' })) === null);
+ok('0 % bonus is a bonus', plan({ yourPct: 0 }) !== null);
+{
+    const p = plan({ army: '' });
+    ok('no army size: re-ready 5 turns', p.rows.every(r => r.readyTurns === 5) && !p.readinessKnown);
+    const q = plan({ pa: '' });
+    ok('no prestiž: units but no XP', q.rows.length > 0 && q.rows[0].xp === null);
+    const s = plan({ start: 60000 });
+    ok('a start below the minimum is flagged and raised', s.startShort && s.start > 60000);
+    ok('Robokracie cannot have Nacionalista', plan({ nacionalista: true }).roboGenClash);
+    ok('form strings work', P.planRound(Object.fromEntries(Object.entries(GHOST).map(([k, v]) => [k, typeof v === 'boolean' ? v : String(v)]))).rows.length === 10);
+}
 
 done();

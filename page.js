@@ -1,63 +1,193 @@
-/* Page layout: the Bonus / Útoky / Poznatky tabs, and the "Kolik stíhaček
- * poslat" calculator on the Poznatky tab.
+/* Page layout: the Bonus / Útoky / Poznatky tabs, and the nálet round planner
+ * on the Poznatky tab.
  *
- * The calculator uses the nálet rules fitted on #95's raids on .ghost
- * (30.11.–7.12.2026, analyza/README.md "Nálety: kolik poslat"):
- *   - a raid wins when your jets × your bonus beat (his jets + ½ bunkers) × his
- *     bonus; every raid so far opened at 1.18–1.30× and won;
+ * The planner plays a whole round of taktické nálety on one target: how many
+ * jets to send in each raid, what he and you lose, the XP of each raid, and
+ * the turns each raid costs (2 for the attack, then re-ready or refill). The
+ * laws were fitted on #95's raids on .ghost, 30.11.–7.12.2026 (analyza/
+ * README.md, "Nálety"):
+ *   - a raid wins when your jets × your bonus beat (his jets + ½ bunkers) ×
+ *     his bonus; every raid so far opened at 1.18–1.30× and won;
  *   - he loses 0.0574 × (your jets ÷ his jets)^0.83 of his jets, at most 16 %,
- *     whatever the bonuses; the 16 % is reached at 3.44× his jets.
+ *     whatever the bonuses (13 raids, ±3.2 %);
+ *   - bunkers: 0.97 % of the jets you send, at most 4 % of his;
+ *     bases: 5 %; spokojenost: 14 % of (spokojenost − 60);
+ *   - you lose 0.208 × sent^0.72 × (his jets + ½ bunkers)^0.22 ×
+ *     (his bonus ÷ yours)^1.2 (the 7 raids of 7.12 with a known send, ±2 %,
+ *     both generals; the exponents from 34 raids of 30.11–6.12, ±5.6 %);
+ *   - XP: the nálet preset "(4.12)" of the Útoky tab.
  */
 (function (root) {
     'use strict';
 
-    const KILL_K = 0.0574, KILL_X = 0.83, KILL_CAP = 0.16;
-    const CAP_RATIO = Math.pow(KILL_CAP / KILL_K, 1 / KILL_X);   // ≈ 3.44
-    const ROBO = 1.2;     // Robokracie: jets ×1.2
-    const ECON = 1.40;    // the economic general lacks Stratég 8 (1 + 0.05 × 8)
+    const M = {
+        KILL_K: 0.0574, KILL_X: 0.83, KILL_CAP: 0.16,
+        BUNK_K: 0.0097, BUNK_CAP: 0.04,
+        BASES: 0.05, SPOK: 0.14, SPOK_FLOOR: 60,
+        LOSS_C: 0.208, LOSS_N: 0.72, LOSS_J: 0.22, LOSS_R: 1.2,
+        PR_JET: 3.5, PR_BUNKER: 3.5, PR_BASE: 5,
+        XP_C: 0.36, XP_FLOOR: 150, XP_CAP: 18000, LINE_CUT: 0.05, MOZEK: 1.25,
+        ROBO: 1.2,
+        // per level, help valky.htm 6.3.3; abilities multiply (6.3.2)
+        GEN: { strateg: 0.05, nacionalista: 0.03, osvoboditel: 0.04 },
+    };
+    const CAP_RATIO = Math.pow(M.KILL_CAP / M.KILL_K, 1 / M.KILL_X);   // ≈ 3.44
+
+    const num = v => (v === '' || v === null || v === undefined) ? NaN : Number(v);
+    const pos = (v, d) => { const n = num(v); return n > 0 ? n : d; };
 
     /* His jets lost when you send n jets against j of his. */
     function killed(n, j) {
         if (!(n > 0) || !(j > 0)) return 0;
-        return j * Math.min(KILL_CAP, KILL_K * Math.pow(n / j, KILL_X));
+        return j * Math.min(M.KILL_CAP, M.KILL_K * Math.pow(n / j, M.KILL_X));
     }
 
-    /* How many jets to send in one nálet.
-     *   o.J, o.B        his jets and bunkers now
-     *   o.hisPct        his tactical defence bonus in % (e.g. 465)
-     *   o.yourPct       your tactical attack bonus in % (e.g. 210), before Robokracie
-     *   o.robo, o.econ  Robokracie ×1.2; the economic general ÷1.40
-     *   o.margin        safety margin over his strength (1.25 by default)
-     *   o.stock         jets you have (optional)
-     * Returns null when an input is missing. */
-    function naletPlan(o) {
-        const blank = v => v === '' || v === null || v === undefined;
-        if (blank(o.J) || blank(o.hisPct) || blank(o.yourPct)) return null;
-        const J = Number(o.J), B = Number(o.B) || 0;
-        const his = 1 + Number(o.hisPct) / 100;
-        const yours = (1 + Number(o.yourPct) / 100) * (o.robo ? ROBO : 1) / (o.econ ? ECON : 1);
-        if (!(J > 0) || !(his > 0) || !(yours > 0) || !Number.isFinite(his) || !Number.isFinite(yours)) return null;
-        const margin = Number(o.margin) > 0 ? Number(o.margin) : 1.25;
-        const unit = (J + B / 2) * his / yours;   // jets that exactly match his strength
-        const min = margin * unit;
-        const cap = CAP_RATIO * J;
-        const stock = Number(o.stock) > 0 ? Number(o.stock) : null;
-        const capBelowMin = cap < min;
-        let send = null, short = false;
-        if (capBelowMin) {
-            send = min;                           // winning safely needs more than his cap
-            short = stock !== null && stock < min;
-        } else if (stock !== null) {
-            short = stock < min;
-            send = short ? null : Math.min(stock, cap);
+    /* The bases part of his bonus (help 6.2.4: 0–20 %). */
+    const basesEffect = (z, land) => land > 0 ? 0.2 - 0.2 * Math.exp(-11 * z / land) : 0;
+
+    /* The attack general's multiplier. Abilities multiply; Osvoboditel counts
+     * only against a more prestigious country. */
+    function generalMul(g, level, pa, pd) {
+        const L = Number(level) || 0;
+        let m = 1;
+        if (g.strateg) m *= 1 + M.GEN.strateg * L;
+        if (g.nacionalista) m *= 1 + M.GEN.nacionalista * L;
+        if (g.osvoboditel && pd > pa) m *= 1 + M.GEN.osvoboditel * L;
+        return m;
+    }
+
+    /* The page's rank rule (attacks.js rankPenalty): −5 % per rank the
+     * attacker leads beyond the first, from his rank 5, at most −20 %. */
+    function rankPenalty(hu, hd) {
+        const u = num(hu), d = num(hd);
+        if (!Number.isFinite(u) || !Number.isFinite(d) || u < 5 || u - d < 2) return 0;
+        return -Math.min(20, (u - d - 1) * 5);
+    }
+
+    /* XP of one nálet, as the preset "taktický nálet (4.12)" computes it.
+     *   D, A   prestiž he lost / you lost;  pa, pd  your / his prestiž
+     *   war    valka_xp (1, 1.1 first hour, 0.5 just declared, 1/3 no war) */
+    function xpRaid(p) {
+        if (!(p.pa > 0) || !(p.pd > 0)) return null;
+        const D = p.D <= 2.5 * p.A ? p.D : 2.5 * p.A + 0.25 * (p.D - 2.5 * p.A);
+        const lr = Math.log(p.pd / p.pa);
+        const pp = Math.exp(0.8 * lr - 0.5 * lr * lr) * Math.pow(p.pa / 1e6, -1 / 3);
+        const h = 1 + (p.rankPen || 0) / 100;
+        let x = Math.max(M.XP_FLOOR, M.XP_C * (p.war > 0 ? p.war : 1) * (D + p.A / 3) * pp * h);
+        if (p.mozek) x *= M.MOZEK;
+        if (x > M.XP_CAP) x = M.XP_CAP + 0.5 * (x - M.XP_CAP);
+        return x * Math.min(1, (1 - M.LINE_CUT * (p.line ? 1 : 0)) / h);
+    }
+
+    /* A whole round. Returns null when his jets or either bonus is missing.
+     * o (strings from the form are fine):
+     *   J B Z land S pd hisPct w hisRank        the target (spy report)
+     *   yourPct robo strateg nacionalista osvoboditel genLevel econFrom
+     *   pa yourRank mozek line war               you
+     *   prod army drop regain target r0          production and readiness
+     *   margin start mode raids cutoff           the plan
+     *   sends                                    (tests) jets per raid, fixed */
+    function planRound(o) {
+        const J0 = num(o.J), hisPct = num(o.hisPct), yourPct = num(o.yourPct);
+        if (!(J0 > 0) || !Number.isFinite(hisPct) || !Number.isFinite(yourPct)) return null;
+        const H0 = 1 + hisPct / 100, base = (1 + yourPct / 100) * (o.robo ? M.ROBO : 1);
+        if (!(H0 > 0) || !(base > 0)) return null;
+
+        const land = pos(o.land, 0), w = Number.isFinite(num(o.w)) ? num(o.w) / 100 : 0.4;
+        const S0 = Number.isFinite(num(o.S)) ? num(o.S) : null, Z0 = pos(o.Z, 0);
+        const spok = s => 1 + Math.max(-0.5, Math.min(0.4, (s - 100) * 0.005));
+        const hisAt = (z, s) => H0 * (1 + w + basesEffect(z, land)) / (1 + w + basesEffect(Z0, land))
+            * (S0 === null ? 1 : spok(s) / spok(S0));
+        const gens = { strateg: !!o.strateg, nacionalista: !!o.nacionalista, osvoboditel: !!o.osvoboditel };
+        const econFrom = pos(o.econFrom, Infinity);
+        const yoursAt = (i, pa, pd) => base * (i >= econFrom ? 1 : generalMul(gens, o.genLevel, pa, pd));
+
+        const prod = pos(o.prod, 1150), army0 = pos(o.army, null);
+        const drop = pos(o.drop, 3.9), regain = pos(o.regain, 2.2);
+        const target = pos(o.target, 98), r0 = pos(o.r0, 100);
+        const margin = pos(o.margin, 1.2), raids = Math.min(30, Math.round(pos(o.raids, 10)));
+        const cutoff = pos(o.cutoff, 80) / 100, refill = o.mode !== 'ready';
+        const war = pos(o.war, 1), rankPen = rankPenalty(o.yourRank, o.hisRank);
+        const sends = Array.isArray(o.sends) ? o.sends : null;
+
+        let J = J0, B = pos(o.B, 0), Z = Z0, S = S0 === null ? 100 : S0;
+        let pa = pos(o.pa, null), pd = pos(o.pd, null);
+        const need = (i) => {
+            const H = hisAt(Z, S), Y = yoursAt(i, pa || 1, pd || 0);
+            const unit = (J + B / 2) * H / Y, min = margin * unit, cap = CAP_RATIO * J;
+            return { H, Y, unit, min, cap };
+        };
+        const first = need(1);
+        const startIn = pos(o.start, null);
+        const start = Math.max(startIn || 0, first.min);
+        const want = n => Math.max(n.min, Math.min(start, n.cap));
+
+        let stock = start, army = army0, r = r0;
+        let cumXp = 0, cumT = 0, cumPlayed = 0, cumLost = 0, cumKilled = 0;
+        const rows = [];
+        for (let i = 1; i <= raids && J >= 1; i++) {
+            const n = need(i);
+            const send = sends ? sends[i - 1] : Math.min(stock, want(n));
+            if (!(send > 0)) break;
+            const lj = killed(send, J);
+            const lb = Math.min(M.BUNK_CAP * B, M.BUNK_K * send);
+            const lz = M.BASES * Z;
+            const la = M.LOSS_C * Math.pow(send, M.LOSS_N) * Math.pow(J + B / 2, M.LOSS_J) * Math.pow(n.H / n.Y, M.LOSS_R);
+            const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz, A = M.PR_JET * la;
+            const xp = xpRaid({ D, A, pa, pd, war, mozek: o.mozek, line: o.line, rankPen });
+            const share = army > 0 ? send / army : null;
+            const rAfter = share !== null ? r - drop * share * 10 : null;
+            const readyTurns = rAfter !== null ? Math.max(0, Math.ceil((target - rAfter) / regain - 1e-9)) : 5;
+            const row = {
+                i, J, B, Z, S, H: n.H, Y: n.Y, unit: n.unit, min: n.min, cap: n.cap, send,
+                strength: send / n.unit, econ: i >= econFrom, lj, lb, lz, la, xp, share, rBefore: r, rAfter,
+                readyTurns, atCap: send >= n.cap * 0.999,
+            };
+            // his side after the raid
+            J -= lj; B -= lb; Z -= lz; if (S > M.SPOK_FLOOR) S -= M.SPOK * (S - M.SPOK_FLOOR);
+            if (pd) pd -= D;
+            // turns until the next raid: 2 for the attack (production runs), then re-ready,
+            // or longer when the jets for the next raid are not there yet
+            const after = stock - la;
+            const nx = need(i + 1);
+            const needNext = sends ? (sends[i] || 0) : (refill ? want(nx) : nx.min);
+            const fillTurns = Math.max(0, Math.ceil((needNext - after) / prod - 1e-9));
+            const T = Math.max(2 + readyTurns, fillTurns);   // turns actually played
+            // What the raid costs: the attack and the re-ready, or the turns that
+            // make the jets you lost, whichever is longer. Played turns can be
+            // fewer (sending what is left) - the missing jets are made later.
+            const cost = Math.max(2 + readyTurns, la / prod);
+            stock = after + prod * T;
+            if (army) army = army - la + prod * T;
+            if (rAfter !== null) r = Math.min(100, rAfter + regain * (T - 2));
+            if (pa) pa += M.PR_JET * (prod * T - la);
+            cumXp += xp || 0; cumT += cost; cumPlayed += T; cumLost += la; cumKilled += lj;
+            Object.assign(row, {
+                fillTurns, T, cost, byLoss: la / prod > 2 + readyTurns, stockAfter: stock,
+                xpPerJet: xp !== null ? xp / la : null, xpPerTurn: xp !== null ? xp / cost : null,
+                cumXp, cumT, cumPlayed, cumLost, cumKilled, cumRate: xp !== null ? cumXp / cumT : null,
+            });
+            rows.push(row);
         }
-        return { unit, min, cap, send, short, capBelowMin, yours, his,
-                 strength: send !== null ? send / unit : null,
-                 kills: send !== null ? killed(send, J) : null,
-                 killsMin: killed(Math.min(min, cap), J), killsMax: killed(cap, J) };
+        // Stop before the first raid after the best one that gives less than
+        // cutoff × the best XP per turn, and the raid after it too (one turn of
+        // re-ready more or less moves a single raid by ~15 %).
+        let stop = rows.length;
+        const rate = rows.map(x => x.xpPerTurn || 0), best = Math.max(0, ...rate);
+        if (best > 0) {
+            const top = rate.indexOf(best), low = k => rate[k] < cutoff * best;
+            for (let k = top + 1; k < rows.length; k++) {
+                if (low(k) && (k + 1 >= rows.length || low(k + 1))) { stop = k; break; }
+            }
+        }
+        return {
+            rows, stop, best, start, startShort: startIn !== null && startIn < first.min,
+            first, CAP_RATIO, readinessKnown: army0 !== null,
+            roboGenClash: !!o.robo && (gens.nacionalista || gens.osvoboditel),
+        };
     }
 
-    const api = { naletPlan, killed, CAP_RATIO, ROBO, ECON };
+    const api = { planRound, xpRaid, killed, generalMul, rankPenalty, basesEffect, CAP_RATIO, M };
     if (typeof module === 'object' && module.exports) module.exports = api;
     root.WGPage = api;
     if (typeof document === 'undefined') return;
@@ -91,63 +221,128 @@
         show(start, false);
     }
 
-    /* ------------------------------------------------------- calculator */
+    /* ---------------------------------------------------------- planner */
 
-    const CALC_KEY = 'wgbonus.nalet';
-    const FIELDS = ['J', 'B', 'hisPct', 'yourPct', 'stock', 'margin', 'robo', 'econ'];
-    const num = v => Math.round(v).toLocaleString('cs-CZ');
+    const PLAN_KEY = 'wgbonus.planNalet';
+    const cz = (v, d = 0) => Number.isFinite(v)
+        ? v.toLocaleString('cs-CZ', { minimumFractionDigits: d, maximumFractionDigits: d }) : '–';
+    const czPct = v => (v >= 0 ? '+' : '') + cz(v) + ' %';
+    /* "1 793 414", "+465,2%", "16177 km2" -> number */
+    const readNum = text => {
+        let t = String(text || '').replace(/[\s  ]/g, '');
+        t = t.includes('.') ? t.replace(/,/g, '') : t.replace(',', '.');
+        const m = t.match(/^[+-]?\d+(?:\.\d+)?/);
+        return m ? Number(m[0]) : NaN;
+    };
 
-    function initCalc() {
-        const form = document.getElementById('naletCalc');
-        const out = document.getElementById('naletOut');
+    /* What the Bonus tab knows about the target, once a spy report is pasted. */
+    function fromBonusTab() {
+        const txt = id => { const e = document.getElementById(id); return e ? e.textContent : ''; };
+        const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
+        const out = {
+            J: readNum(txt('Stíhačky')), B: readNum(txt('Bunkry')),
+            Z: readNum(val('input-vojenskeZakladny') || txt('Vojenské_základny')),
+            land: readNum(txt('Rozloha')), S: readNum(val('input-spokojenost') || txt('Spokojenost')),
+            w: readNum(val('input-silaZbraniEffect')), hisPct: readNum(txt('tacticalDefenseBonus')),
+            pd: readNum(txt('spyPrestiz')),
+        };
+        Object.keys(out).forEach(k => { if (!Number.isFinite(out[k])) delete out[k]; });
+        return out;
+    }
+
+    function initPlanner() {
+        const form = document.getElementById('planForm');
+        const out = document.getElementById('planOut');
         if (!form || !out) return;
-        const el = k => form.elements['nal_' + k];
+        const fields = Array.from(form.elements).filter(e => e.name);
+        const read = () => {
+            const v = {};
+            fields.forEach(e => { v[e.name] = e.type === 'checkbox' ? e.checked : e.value; });
+            return v;
+        };
         try {
-            const saved = JSON.parse(localStorage.getItem(CALC_KEY) || '{}');
-            FIELDS.forEach(k => {
-                if (!(k in saved) || !el(k)) return;
-                if (el(k).type === 'checkbox') el(k).checked = !!saved[k]; else el(k).value = saved[k];
+            const saved = JSON.parse(localStorage.getItem(PLAN_KEY) || '{}');
+            fields.forEach(e => {
+                if (!(e.name in saved)) return;
+                if (e.type === 'checkbox') e.checked = !!saved[e.name]; else e.value = saved[e.name];
             });
         } catch (e) { /* ignore */ }
 
         const render = () => {
-            const v = {};
-            FIELDS.forEach(k => { if (el(k)) v[k] = el(k).type === 'checkbox' ? el(k).checked : el(k).value; });
-            try { localStorage.setItem(CALC_KEY, JSON.stringify(v)); } catch (e) { /* ignore */ }
-            const p = naletPlan(v);
-            if (!p) { out.innerHTML = 'Vyplňte jeho stíhačky a oba bonusy.'; return; }
-            const rows = [
-                ['Jeho síla v přepočtu na vaše stíhačky', num(p.unit)],
-                [`Nejméně (${String(Number(v.margin) || 1.25).replace('.', ',')}× jeho síly)`, num(p.min)],
-                ['Jeho strop (víc nezabije)', num(p.cap)],
-            ];
-            let verdict;
-            if (p.capBelowMin) {
-                verdict = `Pošlete <strong>${num(p.min)}</strong> — jeho strop je níž, než kolik potřebujete na jistou výhru.`
-                    + (p.short ? ' <span class="nalet-warn">Tolik nemáte: na tento útok nestačíte.</span>' : '');
-            } else if (p.short) {
-                verdict = `<span class="nalet-warn">Máte méně než ${num(p.min)}: útok by nemusel vyjít. Dovyrobte nebo vynechte.</span>`;
-            } else if (p.send !== null) {
-                verdict = `Pošlete <strong>${num(p.send)}</strong>`
-                    + (p.send < Number(v.stock) ? ' (jeho strop, víc stíhaček by nic nezabilo)' : ' (vše, co máte)')
-                    + ` — ${p.strength.toFixed(2).replace('.', ',')}× jeho síly.`;
-            } else {
-                verdict = `Pošlete mezi <strong>${num(p.min)}</strong> a <strong>${num(p.cap)}</strong> (doplňte zásobu a spočítám přesně).`;
+            const v = read();
+            try { localStorage.setItem(PLAN_KEY, JSON.stringify(v)); } catch (e) { /* ignore */ }
+            const p = planRound(v);
+            if (!p || !p.rows.length) {
+                out.innerHTML = '<p class="nalet-warn">Vyplňte jeho stíhačky, jeho bonus a váš bonus.</p>';
+                return;
             }
-            rows.push(p.send !== null
-                ? [`Zabijete asi (při ${num(p.send)})`, `${num(p.kills)} stíhaček`]
-                : ['Zabijete asi (od nejméně po strop)', `${num(p.killsMin)} – ${num(p.killsMax)} stíhaček`]);
-            out.innerHTML = `<table class="vis_tbl nalet-out">${rows.map(r =>
-                `<tr><td class="rname l">${r[0]}</td><td class="rdata r">${r[1]}</td></tr>`).join('')}</table>`
-                + `<p class="nalet-verdict">${verdict}</p>`;
+            const rows = p.rows, s = rows[p.stop - 1], hasXp = rows[0].xp !== null;
+            const notes = [];
+            if (p.startShort) notes.push(`Začátek ${cz(num(v.start))} je pod bezpečným minimem; plán počítá s ${cz(p.start)}.`);
+            if (p.roboGenClash) notes.push('Robokracie nemůže mít Nacionalistu ani Osvoboditele (nápověda 6.3).');
+            if (!p.readinessKnown) notes.push('Bez velikosti armády počítám dopřipravení vždy 5 tahů.');
+            if (!hasXp) notes.push('Bez obou prestiží nespočítám XP.');
+            const verdict = `Začněte s <strong>${cz(p.start)}</strong> stíhačkami `
+                + `(${cz(p.start / p.first.unit, 2)}× jeho síly; jeho strop je ${cz(p.first.cap)}). `
+                + (hasXp
+                    ? `Skončete po <strong>${p.stop}. útoku</strong>: ~<strong>${cz(s.cumXp)} XP</strong>, `
+                      + `ztratíte ~${cz(s.cumLost)} stíhaček, ${cz(s.cumT)} tahů, `
+                      + `<strong>${cz(s.cumRate)} XP za tah</strong>`
+                      + (p.stop < rows.length ? `; další útok dá méně než ${cz(pos(v.cutoff, 80))} % nejlepšího XP za tah.` : '.')
+                    : '');
+            const head = ['Útok', 'Jeho stíhačky / bunkry', 'Jeho bonus', 'Pošlete', 'Podíl armády → připravenost',
+                'Zničíte stíhaček', 'Ztratíte stíhaček', 'XP', 'XP na ztracenou stíhačku', 'Tahy',
+                'XP za tah', 'Celkem XP', 'Celkem tahů', 'Průměr XP za tah'];
+            const body = rows.map((r, k) => {
+                const late = k >= p.stop;
+                const sendNote = [r.econ ? 'bez útočného generála' : '',
+                    r.atCap ? 'jeho strop' : (r.send <= r.min * 1.001 ? 'minimum' : '')].filter(Boolean).join(', ');
+                const ready = r.share !== null
+                    ? `${cz(r.share * 100)} % → ${cz(r.rAfter)} %` : '–';
+                const turns = r.byLoss
+                    ? `${cz(r.cost, 1)} <span class="nalet-sub">(náhrada ztrát; 2 + ${r.readyTurns})</span>`
+                    : `${cz(r.cost)} <span class="nalet-sub">(2 + ${r.readyTurns})</span>`;
+                return `<tr class="${late ? 'nalet-late' : ''}${r.econ ? ' nalet-econ' : ''}">`
+                    + `<td>${r.i}.</td>`
+                    + `<td>${cz(r.J)} / ${cz(r.B)}</td>`
+                    + `<td>${czPct((r.H - 1) * 100)}</td>`
+                    + `<td><strong>${cz(r.send)}</strong> <span class="nalet-sub">${cz(r.strength, 2)}×${sendNote ? ', ' + sendNote : ''}</span></td>`
+                    + `<td>${ready}</td>`
+                    + `<td title="+ ${cz(r.lb)} bunkrů, ${cz(r.lz)} základen">${cz(r.lj)}</td>`
+                    + `<td>${cz(r.la)}</td>`
+                    + `<td>${cz(r.xp)}</td>`
+                    + `<td>${cz(r.xpPerJet, 2)}</td>`
+                    + `<td title="odehraných tahů do dalšího útoku: ${r.T}">${turns}</td>`
+                    + `<td><strong>${cz(r.xpPerTurn)}</strong></td>`
+                    + `<td>${cz(r.cumXp)}</td>`
+                    + `<td>${cz(r.cumT)}</td>`
+                    + `<td>${cz(r.cumRate)}</td>`
+                    + '</tr>';
+            }).join('');
+            out.innerHTML = `<p class="nalet-verdict">${verdict}</p>`
+                + (notes.length ? `<p class="nalet-warn">${notes.join(' ')}</p>` : '')
+                + `<div class="nalet-scroll"><table class="vis_tbl nalet-plan"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${body}</table></div>`;
         };
+
+        const imp = document.getElementById('planImport');
+        if (imp) imp.addEventListener('click', () => {
+            const got = fromBonusTab();
+            let n = 0;
+            Object.keys(got).forEach(k => {
+                if (!form.elements[k]) return;
+                form.elements[k].value = Math.round(got[k] * 100) / 100; n++;
+            });
+            const msg = document.getElementById('planImportMsg');
+            if (msg) msg.textContent = n ? `Načteno ${n} hodnot z karty Bonus.` : 'Na kartě Bonus není vložená zpráva z rozvědky.';
+            render();
+        });
         form.addEventListener('input', render);
         form.addEventListener('change', render);
         form.addEventListener('submit', e => e.preventDefault());
         render();
     }
 
-    const start = () => { initTabs(); initCalc(); };
+    const start = () => { initTabs(); initPlanner(); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
 })(typeof window !== 'undefined' ? window : globalThis);
