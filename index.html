@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Výpočet Bonusů</title>
-    <link rel="stylesheet" href="styles.css?v=202612041200">
+    <link rel="stylesheet" href="styles.css?v=202612071500">
     <script>
         // Function to delete all cookies
         function deleteAllCookies() {
@@ -24,6 +24,14 @@
 <body>
 <script src="governments.js?v=202611041323"></script>
 <script src="script.js?v=202611161200"></script>
+
+<nav class="page-tabs" role="tablist">
+    <button type="button" class="page-tab" data-tab="bonus" role="tab">Bonus</button>
+    <button type="button" class="page-tab" data-tab="utoky" role="tab">Útoky</button>
+    <button type="button" class="page-tab" data-tab="poznatky" role="tab">Poznatky</button>
+</nav>
+
+<section id="tab-bonus" class="page-panel" role="tabpanel">
 <h1>Vložte tabulku pro výpočet bonusu</h1>
 
 <div class="container">
@@ -124,13 +132,67 @@ Výzkum vesmíru 	16696
     <div id="bonusOutput"></div>
 </div>
 
-<div id="formulaBuilder" class="formula-builder"></div>
+<details class="page-collapse" id="formulaBox">
+    <summary>Vlastní vzorce</summary>
+    <div id="formulaBuilder" class="formula-builder"></div>
+</details>
+</section>
 
+<section id="tab-utoky" class="page-panel" role="tabpanel" hidden>
 <div id="attackLog" class="formula-builder"></div>
+</section>
+
+<section id="tab-poznatky" class="page-panel" role="tabpanel" hidden>
+<div class="formula-builder poznatky">
+    <h2>Poznatky — taktické nálety</h2>
+    <p class="formula-hint">Z náletů #95 na #76 (.ghost), 30. 11. – 7. 12. 2026. Jiný cíl nebo jiný typ útoku může vyjít jinak.</p>
+
+    <h3>Kolik stíhaček poslat</h3>
+    <form id="naletCalc" class="nalet-calc" autocomplete="off">
+        <table class="vis_tbl">
+            <tr><td class="rname l"><label for="nal_J">Jeho stíhačky</label></td>
+                <td class="rdata r"><input id="nal_J" name="nal_J" type="number" min="0" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="nal_B">Jeho bunkry</label></td>
+                <td class="rdata r"><input id="nal_B" name="nal_B" type="number" min="0" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="nal_hisPct">Jeho bonus v taktické obraně (%)</label></td>
+                <td class="rdata r"><input id="nal_hisPct" name="nal_hisPct" type="number" class="formula-input" placeholder="465"></td></tr>
+            <tr><td class="rname l"><label for="nal_yourPct">Váš bonus v taktickém útoku (%)</label></td>
+                <td class="rdata r"><input id="nal_yourPct" name="nal_yourPct" type="number" class="formula-input" placeholder="210"></td></tr>
+            <tr><td class="rname l"><label for="nal_robo">Robokracie (stíhačky ×1,2)</label></td>
+                <td class="rdata r"><input id="nal_robo" name="nal_robo" type="checkbox" checked></td></tr>
+            <tr><td class="rname l"><label for="nal_econ">Ekonomický generál (bez Stratéga, ÷1,40)</label></td>
+                <td class="rdata r"><input id="nal_econ" name="nal_econ" type="checkbox"></td></tr>
+            <tr><td class="rname l"><label for="nal_stock">Vaše stíhačky teď (nepovinné)</label></td>
+                <td class="rdata r"><input id="nal_stock" name="nal_stock" type="number" min="0" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="nal_margin">Rezerva nad jeho silou</label></td>
+                <td class="rdata r"><select id="nal_margin" name="nal_margin" class="formula-input">
+                    <option value="1.2">1,2× (nejmenší vyzkoušená)</option>
+                    <option value="1.25" selected>1,25× (doporučeno)</option>
+                    <option value="1.3">1,3×</option>
+                </select></td></tr>
+        </table>
+    </form>
+    <div id="naletOut" class="formula-hint"></div>
+    <p class="formula-hint">Po každém útoku odečtěte z jeho stíhaček a bunkrů, co zpráva hlásí jako zničené. Jeho bonus během kola klesá (spokojenost, základny), takže počítat s bonusem ze začátku kola je bezpečné.</p>
+
+    <h3>Pravidla</h3>
+    <ul class="poznatky-list">
+        <li><strong>Výhra:</strong> vaše stíhačky × váš bonus musí převýšit (jeho stíhačky + ½ bunkrů) × jeho bonus. Všechny dosavadní nálety začínaly na 1,18–1,30násobku a vyhrály; posílejte aspoň 1,25násobek.</li>
+        <li><strong>Jeho ztráty závisí jen na počtu stíhaček:</strong> ztratí 0,057 × (vaše stíhačky ÷ jeho stíhačky)<sup>0,83</sup> svých stíhaček, nejvýš 16 % za útok. Strop je při 3,44násobku jeho stíhaček; bonus ani bunkry na to vliv nemají. Víc než strop neposílejte, stíhačky navíc jen zvýší vaše ztráty.</li>
+        <li><strong>Vaše ztráty závisí hlavně na bonusu:</strong> rostou s poslanými stíhačkami<sup>0,72</sup> × (jeho stíhačky + ½ bunkrů)<sup>0,22</sup> × (jeho bonus ÷ váš bonus)<sup>1,2</sup> (±6 % na útok). Ekonomický generál (÷1,40) znamená ~1,5× ztráty, zabije ale stejně.</li>
+        <li><strong>Zásoba:</strong> na začátku kola stačí tolik, aby první útok měl 1,25násobek jeho síly. Pak posílejte vše, co máte, mezi útoky jen dopřipravte (2 + 5 tahů); jakmile je jeho strop níž, posílejte strop. Větší zásoba přidá jen ~4 % XP z kola a stojí tahy výroby, žold a delší dopřipravení.</li>
+        <li><strong>Tahy:</strong> každý útok stojí to delší ze 7 tahů (2 útok + 5 dopřipravení) a ztrát ÷ výroba (1 150 stíhaček za tah). XP za tah ≈ výroba × XP na ztracenou stíhačku: ~1,45 se silným generálem, ~1,2 s ekonomickým.</li>
+        <li><strong>Konec kola:</strong> když vaše ztráty za útok klesnou pod to, co vyrobíte během dopřipravení (~8k), XP za tah klesá. Proti .ghostovi s ~31k stíhačkami kolo ukončete po 5.–6. útoku (zbývá mu ~13k); větší cíl dá víc dobrých útoků.</li>
+        <li><strong>Obránce:</strong> za útok mu klesne spokojenost o 14 % z (spokojenost − 60), přesně 5 % základen a 3–4 % bunkrů (nejvýš 4 %). Jeho bonus tím klesá: 80 % spokojenosti a 1 700 základen ≈ −11 %. Jeho XP z obrany je ~0,4 vašeho za útok, s ekonomickým generálem o trochu víc.</li>
+        <li><strong>Zkušenosti:</strong> vzorec (presety „4.12“) je v záložce Útoky nad grafem; na náletech ze 7. 12. sedí na 0,96–1,08.</li>
+    </ul>
+</div>
+</section>
 
 <script src="formula-engine.js?v=202611100900"></script>
 <script src="attacks.js?v=202612041200"></script>
 <script src="formula-ui.js?v=202611261200"></script>
-<script src="attacks-ui.js?v=202612041200"></script>
+<script src="attacks-ui.js?v=202612071500"></script>
+<script src="page.js?v=202612071500"></script>
 </body>
 </html>

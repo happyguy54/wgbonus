@@ -1394,6 +1394,29 @@
                 </div>
             </div>
 
+            <h3>Sdílené úložiště</h3>
+            <div class="sync-panel">
+                <div class="formula-field">
+                    <label for="syncUrl">Adresa</label>
+                    <input type="text" id="syncUrl" class="formula-input"
+                           placeholder="https://wgbonus.vas-ucet.workers.dev">
+                </div>
+                <div class="formula-field">
+                    <label for="syncSecret">Heslo</label>
+                    <input type="password" id="syncSecret" class="formula-input"
+                           placeholder="sdílené heslo pro zápis">
+                </div>
+                <button type="button" class="submit" id="syncTest">Otestovat spojení</button>
+                <button type="button" class="submit" id="syncPull">Stáhnout sdílené</button>
+                <button type="button" class="submit" id="syncPush">Nahrát moje</button>
+                <div id="syncInfo" class="formula-hint"></div>
+                <div class="formula-hint">
+                    Adresa i heslo zůstávají jen ve vašem prohlížeči — neukládají se
+                    do souboru ani do repozitáře. Nastavení workeru viz
+                    <code>worker/README.md</code>.
+                </div>
+            </div>
+
             ${VZOREC_HTML}
             <h3>Graf</h3>
             <div class="plot-controls">
@@ -1489,29 +1512,6 @@
                     </tr></thead>
                     <tbody id="attackTableBody"></tbody>
                 </table>
-            </div>
-
-            <h3>Sdílené úložiště</h3>
-            <div class="sync-panel">
-                <div class="formula-field">
-                    <label for="syncUrl">Adresa</label>
-                    <input type="text" id="syncUrl" class="formula-input"
-                           placeholder="https://wgbonus.vas-ucet.workers.dev">
-                </div>
-                <div class="formula-field">
-                    <label for="syncSecret">Heslo</label>
-                    <input type="password" id="syncSecret" class="formula-input"
-                           placeholder="sdílené heslo pro zápis">
-                </div>
-                <button type="button" class="submit" id="syncTest">Otestovat spojení</button>
-                <button type="button" class="submit" id="syncPull">Stáhnout sdílené</button>
-                <button type="button" class="submit" id="syncPush">Nahrát moje</button>
-                <div id="syncInfo" class="formula-hint"></div>
-                <div class="formula-hint">
-                    Adresa i heslo zůstávají jen ve vašem prohlížeči — neukládají se
-                    do souboru ani do repozitáře. Nastavení workeru viz
-                    <code>worker/README.md</code>.
-                </div>
             </div>
 
             <div class="formula-persist">

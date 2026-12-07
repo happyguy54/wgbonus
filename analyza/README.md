@@ -6,6 +6,39 @@ attacker and target within 30 minutes; a fit with a free multiplier per round)
 are what the findings below came from. `rows.json`, `attacks.json` and `konflikty.json` are not
 committed.
 
+## Nálety: how many jets to send (2026-12-07)
+
+From #95's 63 nálety on #76 .ghost (30.11.–7.12.), six rounds, with a spy
+report (infiltrovat vládu) before each 6.12 and 7.12 round. The rules are on the page's Poznatky tab and in
+its calculator (`page.js`, `tests/page.test.js`).
+
+- **His jets lost = 0.0574 × (your jets ÷ his jets)^0.83, at most 16 %** (the
+  cap, reached at 3.44× his jets). ±3.2 % over the 13 raids below the cap.
+  Bonuses and his bunkers don't matter: a bonus-strength version
+  ((your jets × bonus) ÷ ((his jets + ½ bunkers) × his bonus)) fits only ±4.3 %
+  and can't explain 7.12's economic-general raids, which at 4.2–5.3× his jets
+  always took the full 16 % while that version said 13–14 %. His jets at a
+  round's start = the kills before the cap + the first capped kill ÷ 0.16; it
+  matched the spy reports to 2 jets (30 649 vs 30 651, 32 244 vs 32 244).
+- **Your jets lost ∝ sent^0.72 × (his jets + ½ bunkers)^0.22 × (his bonus ÷
+  yours)^1.2**, ±5.6 % over 34 raids (one constant per round). The economic
+  general (no Stratég 8, ÷1.40) costs ~1.5× the jets for the same kills.
+- **Winning** (help 6.2.2): your jets × bonus must beat (his jets + ½ bunkers) ×
+  his bonus. Every raid opened at 1.18–1.30× and won; the page asks for 1.25×.
+  Late in a round with the economic general that minimum is above his cap, so
+  send the minimum.
+- **Turns:** a big raid drops readiness to ~87 %, and the user re-readies to
+  ≥98 % before every raid: 2 + 5 = 7 turns, ~8k jets produced. Turns per raid =
+  max(7, jets lost ÷ 1 150). XP per turn ≈ production × XP per lost jet (~1.45
+  strong general, ~1.2 economic). Holding the stock vs letting it drift, and
+  65k vs 100k at the start, all land within ~2–4 % per turn; past the cap costs
+  4–11 %. Stop when a raid loses clearly less than a re-ready produces (raid
+  5–6 on a ~31k-jet ghost).
+- His bonus drops within a round with spokojenost (−14 % of (S − 60) per raid,
+  0.5 % bonus per point) and bases (−5 % per raid): 80 % and 1 700 bases ≈
+  −11 %, which the page's calculator confirms (+465 % → +404 %). His defence XP
+  ≈ 0.4 × yours per raid.
+
 ## Presets "(4.12)": nálet past the line 5 % (2026-12-04)
 
 The user left the choice to the data ("make the fit more stable"): nálet past
