@@ -194,25 +194,60 @@
             });
             rows.push(row);
         }
-        // Stop before the first raid after the best one that gives less than
-        // cutoff × the best XP per turn, and the raid after it too (one turn of
-        // re-ready more or less moves a single raid by ~15 %).
-        let stop = rows.length;
-        const rate = rows.map(x => x.xpPerTurn || 0), best = Math.max(0, ...rate);
-        if (best > 0) {
-            const top = rate.indexOf(best), low = k => rate[k] < cutoff * best;
-            for (let k = top + 1; k < rows.length; k++) {
-                if (low(k) && (k + 1 >= rows.length || low(k + 1))) { stop = k; break; }
-            }
-        }
+        // A turn is worth lambda XP (from planBest, the same for every size, or
+        // cutoff × this plan's best raid): stop where XP − lambda × turns peaks.
+        const best = Math.max(0, ...rows.map(x => x.xpPerTurn || 0));
+        const lambda = pos(o.lambda, cutoff * best);
+        const stop = stopAt(rows, lambda);
         return {
-            rows, stop, best, start, startShort: startIn !== null && startIn < first.min,
+            rows, stop, best, lambda, net: netAt(rows, stop, lambda),
+            start, startShort: startIn !== null && startIn < first.min,
             first, CAP_RATIO, readinessKnown: army0 !== null,
             roboGenClash: !!o.robo && (gens.nacionalista || gens.osvoboditel),
         };
     }
 
-    const api = { planRound, xpRaid, killed, generalMul, rankPenalty, basesEffect, readyGain, reReady, CAP_RATIO, M };
+    /* XP above what the turns would earn at lambda XP per turn, after k raids. */
+    const netAt = (rows, k, lambda) => k > 0 && rows[k - 1].xp !== null
+        ? rows[k - 1].cumXp - lambda * rows[k - 1].cumT : null;
+
+    /* The number of raids where XP − lambda × turns is highest: one raid more
+     * would give less than lambda per turn (one weak raid between good ones is
+     * kept when the next pays for it). */
+    function stopAt(rows, lambda) {
+        if (!rows.length || rows[0].xp === null || !(lambda > 0)) return rows.length;
+        let k = 1;
+        for (let j = 2; j <= rows.length; j++) if (netAt(rows, j, lambda) > netAt(rows, k, lambda)) k = j;
+        return k;
+    }
+
+    /* Every send size from the safe minimum to his cap, each round stopped at
+     * one bar: lambda = cutoff × the best raid's XP per turn of all of them.
+     * Then totals compare: more jets pay only if the extra XP comes at
+     * lambda per turn or better. The best size wins, unless the form names a
+     * start (then that plan, with the best size beside it). */
+    function planBest(o) {
+        const opt = Object.assign({}, o, { start: '', lambda: '' });
+        const lo = planRound(opt);
+        if (!lo || !lo.rows.length || lo.rows[0].xp === null) return lo && { plan: planRound(o), sweep: [], bestIdx: -1, lambda: null };
+        const unit = lo.first.unit, minR = lo.first.min / unit, capR = lo.first.cap / unit;
+        const ratios = [minR];
+        if (capR > minR) {
+            const step = Math.max(0.05, (capR - minR) / 10);
+            for (let x = minR + step; x < capR - 0.01; x += step) ratios.push(x);
+            ratios.push(capR);
+        }
+        const sweep = ratios.map(x => planRound(Object.assign({}, opt, { start: x * unit })));
+        const own = pos(o.start, null) !== null ? planRound(Object.assign({}, o, { lambda: '' })) : null;
+        const all = own ? sweep.concat([own]) : sweep;
+        const lambda = (pos(o.cutoff, 80) / 100) * Math.max(...all.map(p => p.best));
+        all.forEach(p => { p.lambda = lambda; p.stop = stopAt(p.rows, lambda); p.net = netAt(p.rows, p.stop, lambda); });
+        let bestIdx = 0;
+        sweep.forEach((p, k) => { if (p.net > sweep[bestIdx].net) bestIdx = k; });
+        return { plan: own || sweep[bestIdx], own: !!own, sweep, bestIdx, lambda };
+    }
+
+    const api = { planRound, planBest, stopAt, xpRaid, killed, generalMul, rankPenalty, basesEffect, readyGain, reReady, CAP_RATIO, M };
     if (typeof module === 'object' && module.exports) module.exports = api;
     root.WGPage = api;
     if (typeof document === 'undefined') return;
@@ -296,7 +331,7 @@
         const render = () => {
             const v = read();
             try { localStorage.setItem(PLAN_KEY, JSON.stringify(v)); } catch (e) { /* ignore */ }
-            const p = planRound(v);
+            const b = planBest(v), p = b && b.plan;
             if (!p || !p.rows.length) {
                 out.innerHTML = '<p class="nalet-warn">Vyplňte jeho stíhačky, jeho bonus a váš bonus.</p>';
                 return;
@@ -307,14 +342,21 @@
             if (p.roboGenClash) notes.push('Robokracie nemůže mít Nacionalistu ani Osvoboditele (nápověda 6.3).');
             if (!p.readinessKnown) notes.push('Bez velikosti armády počítám dopřipravení vždy 5 tahů.');
             if (!hasXp) notes.push('Bez obou prestiží nespočítám XP.');
-            const verdict = `Začněte s <strong>${cz(p.start)}</strong> stíhačkami `
-                + `(${cz(p.start / p.first.unit, 2)}× jeho síly; jeho strop je ${cz(p.first.cap)}). `
-                + (hasXp
-                    ? `Skončete po <strong>${p.stop}. útoku</strong>: ~<strong>${cz(s.cumXp)} XP</strong>, `
-                      + `ztratíte ~${cz(s.cumLost)} stíhaček, ${cz(s.cumT)} tahů, `
-                      + `<strong>${cz(s.cumRate)} XP za tah</strong>`
-                      + (p.stop < rows.length ? `; další útok dá méně než ${cz(pos(v.cutoff, 80))} % nejlepšího XP za tah.` : '.')
-                    : '');
+            const size = q => `<strong>${cz(q.start)}</strong> stíhaček (${cz(q.start / q.first.unit, 2)}× jeho síly)`;
+            const top = b.sweep[b.bestIdx];
+            const choice = !hasXp || !top
+                ? `Začněte s ${size(p)}. `
+                : b.own
+                    ? `Plán pro váš začátek ${size(p)}. ` + (top.net > p.net + 0.5
+                        ? `Nejvíc by vyneslo posílat ${size(top)}: o ${cz(top.net - p.net)} XP víc nad laťkou. `
+                        : 'Žádná jiná velikost nevynese víc. ')
+                    : `Nejvíc vynese posílat ${size(p)}; bezpečné minimum je ${cz(p.first.min)}, jeho strop ${cz(p.first.cap)}. `;
+            const verdict = choice + (hasXp
+                ? `Skončete po <strong>${p.stop}. útoku</strong>: ~<strong>${cz(s.cumXp)} XP</strong>, `
+                  + `ztratíte ~${cz(s.cumLost)} stíhaček, ${cz(s.cumT)} tahů, `
+                  + `<strong>${cz(s.cumRate)} XP za tah</strong>`
+                  + (p.stop < rows.length ? `; další útok by dal méně než ${cz(p.lambda)} XP za tah (laťka ${cz(pos(v.cutoff, 80))} % nejlepšího útoku).` : '.')
+                : '');
             const head = ['Útok', 'Jeho stíhačky / bunkry', 'Jeho bonus', 'Pošlete', 'Podíl armády → připravenost',
                 'Zničíte stíhaček', 'Ztratíte stíhaček', 'XP', 'XP na ztracenou stíhačku', 'Tahy',
                 'XP za tah', 'Celkem XP', 'Celkem tahů', 'Průměr XP za tah'];
@@ -346,7 +388,37 @@
             }).join('');
             out.innerHTML = `<p class="nalet-verdict">${verdict}</p>`
                 + (notes.length ? `<p class="nalet-warn">${notes.join(' ')}</p>` : '')
-                + `<div class="nalet-scroll"><table class="vis_tbl nalet-plan"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${body}</table></div>`;
+                + `<div class="nalet-scroll"><table class="vis_tbl nalet-plan"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${body}</table></div>`
+                + sizesTable(b, p);
+        };
+
+        /* Every size from the minimum to his cap, each played to the same bar. */
+        const sizesTable = (b, p) => {
+            if (!b.sweep.length) return '';
+            const list = b.sweep.slice();
+            if (b.own && !list.some(q => Math.abs(q.start - p.start) < 1)) list.push(p);
+            list.sort((x, y) => x.start - y.start);
+            const lo = list[0], end = q => q.rows[q.stop - 1];
+            const head = ['Posílat', 'Útoků', 'Celkem XP', 'Celkem tahů', 'Průměr XP za tah',
+                'Navíc proti nejmenšímu', `Zisk nad laťkou (XP − ${cz(b.lambda)} × tahy)`];
+            const body = list.map(q => {
+                const e = end(q), dx = e.cumXp - end(lo).cumXp, dt = e.cumT - end(lo).cumT;
+                const sg = x => (x > 0 ? '+' : '') + cz(x, Math.abs(x) < 10 ? 1 : 0);
+                const extra = q === lo ? '–'
+                    : `${sg(dx)} XP / ${sg(dt)} tahu` + (dt > 0.05 ? ` <span class="nalet-sub">= ${cz(dx / dt)} za tah</span>` : '');
+                const cls = [q === b.sweep[b.bestIdx] ? 'nalet-best' : '', b.own && q === p ? 'nalet-own' : ''].filter(Boolean).join(' ');
+                const tag = [q === b.sweep[b.bestIdx] ? 'nejlepší' : '', b.own && q === p ? 'váš začátek' : '',
+                    q.start >= q.first.cap * 0.999 ? 'jeho strop' : ''].filter(Boolean).join(', ');
+                return `<tr class="${cls}">`
+                    + `<td><strong>${cz(q.start)}</strong> <span class="nalet-sub">${cz(q.start / q.first.unit, 2)}×${tag ? ', ' + tag : ''}</span></td>`
+                    + `<td>${q.stop}</td><td>${cz(e.cumXp)}</td><td>${cz(e.cumT, 1)}</td><td>${cz(e.cumRate)}</td>`
+                    + `<td>${extra}</td><td><strong>${cz(q.net)}</strong></td></tr>`;
+            }).join('');
+            return `<h3 class="nalet-h">Jak velký útok se vyplatí</h3>`
+                + `<p class="plan-hint">Každá velikost hraje kolo do stejné laťky ${cz(b.lambda)} XP za tah. `
+                + `Víc stíhaček dá víc XP, ale stojí víc tahů (větší ztráty k náhradě, nižší připravenost). `
+                + `Vyplatí se, jen když XP navíc přijde aspoň za ${cz(b.lambda)} na tah navíc; „Zisk nad laťkou“ to sčítá.</p>`
+                + `<div class="nalet-scroll"><table class="vis_tbl nalet-plan nalet-sizes"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${body}</table></div>`;
         };
 
         const imp = document.getElementById('planImport');

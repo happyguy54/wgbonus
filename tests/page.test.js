@@ -75,7 +75,38 @@ section('the default plan: start at 1.2× and hold it until his cap');
     p.rows.forEach(r => eq(`raid ${r.i}: cost = max(2 + re-ready, losses ÷ production)`, r.cost, Math.max(2 + r.readyTurns, r.la / 1150), 1e-9));
     ok('XP per turn = XP ÷ cost', p.rows.every(r => Math.abs(r.xpPerTurn - r.xp / r.cost) < 1e-9));
     ok('stop between raid 5 and 9 of 10', p.stop >= 5 && p.stop <= 9);
-    ok('the raid after the stop is below 80 % of the best', p.rows[p.stop].xpPerTurn < 0.8 * p.best);
+    eq('the bar is 80 % of the best raid', p.lambda, 0.8 * p.best, 1e-9);
+    ok('the raid after the stop is below the bar', p.rows[p.stop].xpPerTurn < p.lambda);
+    ok('the stop is where XP − bar × turns peaks', p.rows.every(r => r.cumXp - p.lambda * r.cumT <= p.net + 1e-6));
+}
+
+section('send size: every size from the minimum to his cap, one bar for all');
+{
+    const b = P.planBest(Object.assign({}, GHOST));
+    const first = b.sweep[0], last = b.sweep[b.sweep.length - 1];
+    eq('smallest = 1.2× his strength', first.start / first.first.unit, 1.2, 1e-9);
+    eq('largest = his cap (3.44 × his jets)', last.start, last.first.cap, 1e-6);
+    ok('one bar for every size', b.sweep.every(q => q.lambda === b.lambda));
+    eq('bar = 80 % of the best raid of all sizes', b.lambda, 0.8 * Math.max(...b.sweep.map(q => q.best)), 1e-9);
+    ok('every size stops where its raid falls below the bar',
+        b.sweep.every(q => q.stop === q.rows.length || q.rows[q.stop].xpPerTurn < b.lambda));
+    ok('the plan is the size with the most XP above the bar', b.plan === b.sweep[b.bestIdx]
+        && b.sweep.every(q => q.net <= b.plan.net));
+    // .ghost 7.12 with Stratég: the 1.2× minimum already loses ~11.7k jets, so
+    // turns grow with the send and more jets do not pay
+    ok('7.12: best between 1.2× and 1.3×', b.plan.start / b.plan.first.unit < 1.3);
+    const at14 = P.planRound(Object.assign({}, GHOST, { start: 1.4 * first.first.unit, lambda: b.lambda }));
+    const k = b.plan.stop - 1;
+    ok('7.12: 1.4× gives more XP in the same raids…', at14.rows[k].cumXp > b.plan.rows[k].cumXp);
+    ok('…but the extra comes at less than the bar per extra turn',
+        (at14.rows[k].cumXp - b.plan.rows[k].cumXp) / (at14.rows[k].cumT - b.plan.rows[k].cumT) < b.lambda);
+    // a stronger attacker: the 1.2× minimum is small next to his cap, re-ready
+    // sets the turns, and more jets are nearly free
+    const strong = P.planBest(Object.assign({}, GHOST, { yourPct: 210, army: '' }));
+    ok('strong attacker: the best size is well above the minimum', strong.plan.start / strong.plan.first.unit > 1.5);
+    const own = P.planBest(Object.assign({}, GHOST, { start: 90000 }));
+    ok('a start in the form: that plan, the best size beside it', own.own && Math.abs(own.plan.start - 90000) < 1e-6
+        && own.sweep[own.bestIdx].net >= own.plan.net);
 }
 
 section('readiness: passive gain by band, dotace +2, floor 40 %');

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Výpočet Bonusů</title>
-    <link rel="stylesheet" href="styles.css?v=202612071900">
+    <link rel="stylesheet" href="styles.css?v=202612072300">
     <script>
         // Function to delete all cookies
         function deleteAllCookies() {
@@ -189,10 +189,10 @@ Výzkum vesmíru 	16696
         <table class="vis_tbl">
             <tr><th colspan="2">Plán</th></tr>
             <tr><td class="rname l"><label for="pl_margin">Rezerva nad jeho silou (×)</label><div class="plan-hint">výhra: vaše stíhačky × váš bonus > (jeho stíhačky + ½ bunkrů) × jeho bonus</div></td><td class="rdata r"><input id="pl_margin" name="margin" type="number" step="any" value="1.2" class="formula-input"></td></tr>
-            <tr><td class="rname l"><label for="pl_start">Začít s (stíhaček)</label><div class="plan-hint">prázdné = nejmenší bezpečný počet</div></td><td class="rdata r"><input id="pl_start" name="start" type="number" step="1" value="" class="formula-input" placeholder="rezerva × jeho síla"></td></tr>
+            <tr><td class="rname l"><label for="pl_start">Začít s (stíhaček)</label><div class="plan-hint">prázdné = nejvýhodnější velikost (srovnání pod plánem)</div></td><td class="rdata r"><input id="pl_start" name="start" type="number" step="1" value="" class="formula-input" placeholder="nejvýhodnější"></td></tr>
             <tr><td class="rname l"><label for="pl_mode">Mezi útoky stíhačky</label><div class="plan-hint">doplnit na start, nebo jen dopřipravit a poslat, co zbylo</div></td><td class="rdata r"><select id="pl_mode" name="mode" class="formula-input"><option value="refill" selected>doplnit</option><option value="ready">nedoplňovat</option></select></td></tr>
             <tr><td class="rname l"><label for="pl_raids">Počet útoků</label></td><td class="rdata r"><input id="pl_raids" name="raids" type="number" step="1" value="10" class="formula-input"></td></tr>
-            <tr><td class="rname l"><label for="pl_cutoff">Konec pod (% nejlepšího XP za tah)</label></td><td class="rdata r"><input id="pl_cutoff" name="cutoff" type="number" step="1" value="80" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_cutoff">Laťka (% nejlepšího XP za tah)</label><div class="plan-hint">útok i stíhačky navíc se vyplatí, jen když dají aspoň tolik XP za tah</div></td><td class="rdata r"><input id="pl_cutoff" name="cutoff" type="number" step="1" value="80" class="formula-input"></td></tr>
         </table>
     </div>
     </form>
@@ -203,13 +203,13 @@ Výzkum vesmíru 	16696
         <ul class="poznatky-list">
             <li><strong>Váš bonus</strong> = (1 + bonus bez generála) × Robokracie 1,2 × Stratég (1 + 0,05 × úroveň) × Nacionalista (1 + 0,03 × úroveň) × Osvoboditel (1 + 0,04 × úroveň, jen proti prestižnější zemi). Schopnosti generála se násobí (nápověda 6.3). Bez útočného generála (ekonomický) zůstane jen první část.</li>
             <li><strong>Výhra:</strong> vaše stíhačky × váš bonus &gt; (jeho stíhačky + ½ bunkrů) × jeho bonus. Posílá se aspoň rezerva × tato hranice (1,2×; všechny nálety od 1,18× vyhrály).</li>
-            <li><strong>Kolik posílat:</strong> každý útok stejně jako první, dokud jeho strop (3,44 × jeho stíhačky) nespadne níž; pak strop. Když je strop pod bezpečnou hranicí (pozdě v kole, slabší bonus), pošle se hranice.</li>
+            <li><strong>Kolik posílat:</strong> každý útok stejně jako první, dokud jeho strop (3,44 × jeho stíhačky) nespadne níž; pak strop. Když je strop pod bezpečnou hranicí (pozdě v kole, slabší bonus), pošle se hranice. Velikost prvního útoku planner zkusí od bezpečného minima po jeho strop a vybere tu s největším ziskem nad laťkou (tabulka „Jak velký útok se vyplatí“). Víc stíhaček zničí víc a ztratí méně na zničenou stíhačku, ale ztráty k náhradě a pokles připravenosti stojí tahy; když tahy určuje dopřipravení a ztráty jsou malé, jsou stíhačky navíc skoro zadarmo.</li>
             <li><strong>Jeho ztráty:</strong> stíhačky 0,0574 × (vaše ÷ jeho stíhačky)<sup>0,83</sup>, nejvýš 16 % (bonus na to vliv nemá); bunkry 0,97 % poslaných stíhaček, nejvýš 4 %; základny 5 %; spokojenost −14 % z (spokojenost − 60). Jeho bonus podle toho klesá (základny a spokojenost).</li>
             <li><strong>Vaše ztráty:</strong> 0,208 × poslané<sup>0,72</sup> × (jeho stíhačky + ½ bunkrů)<sup>0,22</sup> × (jeho bonus ÷ váš)<sup>1,2</sup>. Na 7. 12. ±2 % se Stratégem i bez něj.</li>
             <li><strong>XP:</strong> preset „taktický nálet (4.12)“ ze záložky Útoky (ztracená prestiž: stíhačka a bunkr 3,5, základna 5).</li>
             <li><strong>Připravenost:</strong> po útoku klesne o (pokles na 10 %) × podíl poslaných z armády, nejníž na 40 %. Každý odehraný tah ji vrací podle pásma: 90–99 % +1, 80–89 % +2, 70–79 % +3, 60–69 % +4, 50–59 % +5, 40–49 % +6; dotace přidá +2. „Od 90 %“ = pod 90 % hrajete tahy na jiné věci a dotujete až od 90 % (z 87 % tak 5 tahů). Dopřipravení = celé tahy, než je připravenost zpět na cíli.</li>
             <li><strong>Tahy útoku</strong> = to delší z: 2 tahy útoku + dopřipravení, nebo ztráty ÷ výroba (tahy, které ztracené stíhačky znovu vyrobí). XP za tah = XP ÷ tyto tahy.</li>
-            <li><strong>Konec kola:</strong> před prvním útokem po tom nejlepším, kdy XP za tah klesne pod zvolené % nejlepšího útoku a zůstane tam i v dalším.</li>
+            <li><strong>Laťka a konec kola:</strong> laťka = zvolené % nejlepšího XP za tah ze všech velikostí, tedy co má tah jinde cenu. Zisk nad laťkou = XP − laťka × tahy. Kolo končí tam, kde je zisk nad laťkou největší: další útok by dal méně než laťku za tah. Stejná laťka pro všechny velikosti, takže celková XP se dají srovnat.</li>
         </ul>
     </details>
 </div>
@@ -219,6 +219,6 @@ Výzkum vesmíru 	16696
 <script src="attacks.js?v=202612041200"></script>
 <script src="formula-ui.js?v=202611261200"></script>
 <script src="attacks-ui.js?v=202612071500"></script>
-<script src="page.js?v=202612072100"></script>
+<script src="page.js?v=202612072300"></script>
 </body>
 </html>

@@ -2805,3 +2805,7 @@ input.plot-x {
 .poznatky-list li { margin: 0 0 6px 0; }
 .poznatky-list strong { color: #FFDCB8; }
 .poznatky #planImport { margin-top: 6px; }
+.poznatky .nalet-h { margin: 16px 0 4px 0; font-size: 13px; color: #FF8000; }
+.poznatky .nalet-sizes { width: auto; }
+.poznatky .nalet-plan tr.nalet-best td { background: rgba(255, 128, 0, 0.14); }
+.poznatky .nalet-plan tr.nalet-own td:first-child { color: #8fc9ff; }

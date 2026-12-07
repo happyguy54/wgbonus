@@ -34,6 +34,20 @@ replacing ~11k jets (~10 turns), and readiness binds only from raid ~5. The
 drop per share is one reading; whether readiness also moves during the 2
 attack turns is unknown (the planner uses the readiness shown after them).
 
+**Send size (7.12 night).** 1.2× is the safe minimum, not the best size. The
+user found 1.4× gave more total XP than 1.2×, which the planner's old stop
+rule ("80 % of this plan's own best raid") could not settle: each size stopped
+against its own bar, after a different number of raids. The planner now plays
+every size from the minimum to his cap (`planBest`) against one bar, lambda =
+80 % of the best raid of all sizes (what a turn is worth elsewhere), stops each
+where XP − lambda × turns peaks, and picks the size with the most of it. On the
+ghost of 7.12 (+121 % × Robo × Stratég 8) the minimum already loses ~11.7k jets,
+so turns grow with the send: 1.4× gives ~+0.7k XP for ~+1.8 turns over 9 raids
+(~370 XP per extra turn, below the 1 352 bar) and 1.2–1.25× wins by 3 %. When
+the minimum is small next to his cap (a stronger attacker), re-ready sets the
+turns, the extra jets are nearly free, and the best size moves towards his cap.
+Both ends are within a few %, inside the laws' noise.
+
 - **His jets lost = 0.0574 × (your jets ÷ his jets)^0.83, at most 16 %** (the
   cap, reached at 3.44× his jets). ±3.2 % over the 13 raids below the cap.
   Bonuses and his bunkers don't matter: a bonus-strength version
