@@ -47,6 +47,15 @@ so turns grow with the send: 1.4× gives ~+0.7k XP for ~+1.8 turns over 9 raids
 the minimum is small next to his cap (a stronger attacker), re-ready sets the
 turns, the extra jets are nearly free, and the best size moves towards his cap.
 Both ends are within a few %, inside the laws' noise.
+Fixed the same night after the user tried +200 % against +200 % (dotace every
+turn): losses were small, so whole re-ready turns (2, 3, 2 …) set each raid's
+cost and XP per turn swung ±20 % raid to raid; with the bar at 80 % of the best
+single raid the stop jumped 1 → 5 → 1 raids between sizes and some sizes showed
+a negative gain. Now re-ready is counted in fractions of a turn (the last turn
+only in part; its excess carries to the next raid, which is what whole turns
+average to), the bar is 80 % of the best size's first 3 raids, and a size whose
+first raid is under the bar shows 0 raids ("nevyplatí se"). That case now
+picks his cap: 4 raids, ~45.8k XP, ~27 turns, ~1,716 XP per turn.
 
 - **His jets lost = 0.0574 × (your jets ÷ his jets)^0.83, at most 16 %** (the
   cap, reached at 3.44× his jets). ±3.2 % over the 13 raids below the cap.

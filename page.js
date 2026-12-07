@@ -76,6 +76,22 @@
         return { turns: t, r };
     }
 
+    /* The same in fractions of a turn, as the planner counts it: the last turn
+     * counts only the part it needs, because what it gives beyond the target
+     * carries to the next raid. Whole turns go 2, 3, 2, 3 … from raid to raid;
+     * this is what they average to, so XP per turn doesn't jump with them. */
+    function reReadyFrac(r, target, dotace) {
+        const goal = Math.min(100, target);
+        let t = 0;
+        while (r < goal - 1e-9 && t < 200) {
+            const dot = dotace === 'always' || (dotace !== 'never' && r >= 90);
+            const step = readyGain(r) + (dot ? M.DOTACE : 0);
+            if (r + step >= goal) { t += (goal - r) / step; r = goal; break; }
+            r += step; t++;
+        }
+        return { turns: t, r };
+    }
+
     /* The page's rank rule (attacks.js rankPenalty): −5 % per rank the
      * attacker leads beyond the first, from his rank 5, at most −20 %. */
     function rankPenalty(hu, hd) {
@@ -158,7 +174,7 @@
             const xp = xpRaid({ D, A, pa, pd, war, mozek: o.mozek, line: o.line, rankPen });
             const share = army > 0 ? send / army : null;
             const rAfter = share !== null ? Math.max(M.READY_FLOOR, r - drop * share * 10) : null;
-            const rr = rAfter !== null ? reReady(rAfter, target, dotace) : null;
+            const rr = rAfter !== null ? reReadyFrac(rAfter, target, dotace) : null;
             const readyTurns = rr ? rr.turns : 5;
             const row = {
                 i, J, B, Z, S, H: n.H, Y: n.Y, unit: n.unit, min: n.min, cap: n.cap, send,
@@ -173,8 +189,8 @@
             const after = stock - la;
             const nx = need(i + 1);
             const needNext = sends ? (sends[i] || 0) : (refill ? want(nx) : nx.min);
-            const fillTurns = Math.max(0, Math.ceil((needNext - after) / prod - 1e-9));
-            const T = Math.max(2 + readyTurns, fillTurns);   // turns actually played
+            const fillTurns = Math.max(0, (needNext - after) / prod);
+            const T = Math.max(2 + readyTurns, fillTurns);   // turns played (on average)
             // What the raid costs: the attack and the re-ready, or the turns that
             // make the jets you lost, whichever is longer. Played turns can be
             // fewer (sending what is left) - the missing jets are made later.
@@ -183,7 +199,9 @@
             if (army) army = army - la + prod * T;
             if (rr) {   // turns past the re-ready (waiting for jets) gain passively only
                 r = rr.r;
-                for (let k = 2 + readyTurns; k < T; k++) r = Math.min(100, r + readyGain(r));
+                for (let left = T - 2 - readyTurns; left > 1e-9 && r < 100; left -= 1) {
+                    r = Math.min(100, r + readyGain(r) * Math.min(1, left));
+                }
             }
             if (pa) pa += M.PR_JET * (prod * T - la);
             cumXp += xp || 0; cumT += cost; cumPlayed += T; cumLost += la; cumKilled += lj;
@@ -195,34 +213,38 @@
             rows.push(row);
         }
         // A turn is worth lambda XP (from planBest, the same for every size, or
-        // cutoff × this plan's best raid): stop where XP − lambda × turns peaks.
+        // cutoff × this plan's first 3 raids): stop where XP − lambda × turns peaks.
         const best = Math.max(0, ...rows.map(x => x.xpPerTurn || 0));
-        const lambda = pos(o.lambda, cutoff * best);
+        const k3 = Math.min(3, rows.length);
+        const lead = k3 && rows[k3 - 1].xp !== null ? rows[k3 - 1].cumXp / rows[k3 - 1].cumT : 0;
+        const lambda = pos(o.lambda, cutoff * lead);
         const stop = stopAt(rows, lambda);
         return {
-            rows, stop, best, lambda, net: netAt(rows, stop, lambda),
+            rows, stop, best, lead, lambda, net: netAt(rows, stop, lambda),
             start, startShort: startIn !== null && startIn < first.min,
             first, CAP_RATIO, readinessKnown: army0 !== null,
             roboGenClash: !!o.robo && (gens.nacionalista || gens.osvoboditel),
         };
     }
 
-    /* XP above what the turns would earn at lambda XP per turn, after k raids. */
-    const netAt = (rows, k, lambda) => k > 0 && rows[k - 1].xp !== null
-        ? rows[k - 1].cumXp - lambda * rows[k - 1].cumT : null;
+    /* XP above what the turns would earn at lambda XP per turn, after k raids
+     * (0 raids: 0). */
+    const netAt = (rows, k, lambda) => k === 0 ? 0
+        : rows[k - 1].xp !== null ? rows[k - 1].cumXp - lambda * rows[k - 1].cumT : null;
 
     /* The number of raids where XP − lambda × turns is highest: one raid more
      * would give less than lambda per turn (one weak raid between good ones is
-     * kept when the next pays for it). */
+     * kept when the next pays for it). 0 when not even the first raid does. */
     function stopAt(rows, lambda) {
         if (!rows.length || rows[0].xp === null || !(lambda > 0)) return rows.length;
-        let k = 1;
-        for (let j = 2; j <= rows.length; j++) if (netAt(rows, j, lambda) > netAt(rows, k, lambda)) k = j;
+        let k = 0;
+        for (let j = 1; j <= rows.length; j++) if (netAt(rows, j, lambda) > netAt(rows, k, lambda)) k = j;
         return k;
     }
 
     /* Every send size from the safe minimum to his cap, each round stopped at
-     * one bar: lambda = cutoff × the best raid's XP per turn of all of them.
+     * one bar: lambda = cutoff × the best XP per turn over the first 3 raids of
+     * any size (one raid alone swings with the re-ready).
      * Then totals compare: more jets pay only if the extra XP comes at
      * lambda per turn or better. The best size wins, unless the form names a
      * start (then that plan, with the best size beside it). */
@@ -240,14 +262,14 @@
         const sweep = ratios.map(x => planRound(Object.assign({}, opt, { start: x * unit })));
         const own = pos(o.start, null) !== null ? planRound(Object.assign({}, o, { lambda: '' })) : null;
         const all = own ? sweep.concat([own]) : sweep;
-        const lambda = (pos(o.cutoff, 80) / 100) * Math.max(...all.map(p => p.best));
+        const lambda = (pos(o.cutoff, 80) / 100) * Math.max(...all.map(p => p.lead));
         all.forEach(p => { p.lambda = lambda; p.stop = stopAt(p.rows, lambda); p.net = netAt(p.rows, p.stop, lambda); });
         let bestIdx = 0;
         sweep.forEach((p, k) => { if (p.net > sweep[bestIdx].net) bestIdx = k; });
         return { plan: own || sweep[bestIdx], own: !!own, sweep, bestIdx, lambda };
     }
 
-    const api = { planRound, planBest, stopAt, xpRaid, killed, generalMul, rankPenalty, basesEffect, readyGain, reReady, CAP_RATIO, M };
+    const api = { planRound, planBest, stopAt, xpRaid, killed, generalMul, rankPenalty, basesEffect, readyGain, reReady, reReadyFrac, CAP_RATIO, M };
     if (typeof module === 'object' && module.exports) module.exports = api;
     root.WGPage = api;
     if (typeof document === 'undefined') return;
@@ -351,12 +373,14 @@
                         ? `Nejvíc by vyneslo posílat ${size(top)}: o ${cz(top.net - p.net)} XP víc nad laťkou. `
                         : 'Žádná jiná velikost nevynese víc. ')
                     : `Nejvíc vynese posílat ${size(p)}; bezpečné minimum je ${cz(p.first.min)}, jeho strop ${cz(p.first.cap)}. `;
-            const verdict = choice + (hasXp
-                ? `Skončete po <strong>${p.stop}. útoku</strong>: ~<strong>${cz(s.cumXp)} XP</strong>, `
-                  + `ztratíte ~${cz(s.cumLost)} stíhaček, ${cz(s.cumT)} tahů, `
-                  + `<strong>${cz(s.cumRate)} XP za tah</strong>`
-                  + (p.stop < rows.length ? `; další útok by dal méně než ${cz(p.lambda)} XP za tah (laťka ${cz(pos(v.cutoff, 80))} % nejlepšího útoku).` : '.')
-                : '');
+            const bar = `laťka ${cz(p.lambda)} XP za tah = ${cz(pos(v.cutoff, 80))} % z prvních 3 útoků nejlepší velikosti`;
+            const verdict = choice + (!hasXp ? ''
+                : p.stop === 0
+                    ? `S touto velikostí nedá ani první útok laťku (${bar}); nevyplatí se.`
+                    : `Skončete po <strong>${p.stop}. útoku</strong>: ~<strong>${cz(s.cumXp)} XP</strong>, `
+                      + `ztratíte ~${cz(s.cumLost)} stíhaček, ${cz(s.cumT)} tahů, `
+                      + `<strong>${cz(s.cumRate)} XP za tah</strong>`
+                      + (p.stop < rows.length ? `; další útok by dal méně než laťku (${bar}).` : '.'));
             const head = ['Útok', 'Jeho stíhačky / bunkry', 'Jeho bonus', 'Pošlete', 'Podíl armády → připravenost',
                 'Zničíte stíhaček', 'Ztratíte stíhaček', 'XP', 'XP na ztracenou stíhačku', 'Tahy',
                 'XP za tah', 'Celkem XP', 'Celkem tahů', 'Průměr XP za tah'];
@@ -366,9 +390,7 @@
                     r.atCap ? 'jeho strop' : (r.send <= r.min * 1.001 ? 'minimum' : '')].filter(Boolean).join(', ');
                 const ready = r.share !== null
                     ? `${cz(r.share * 100)} % → ${cz(r.rAfter)} %` : '–';
-                const turns = r.byLoss
-                    ? `${cz(r.cost, 1)} <span class="nalet-sub">(náhrada ztrát; 2 + ${r.readyTurns})</span>`
-                    : `${cz(r.cost)} <span class="nalet-sub">(2 + ${r.readyTurns})</span>`;
+                const turns = `${cz(r.cost, 1)} <span class="nalet-sub">(${r.byLoss ? 'náhrada ztrát; ' : ''}2 + ${cz(r.readyTurns, 1)})</span>`;
                 return `<tr class="${late ? 'nalet-late' : ''}${r.econ ? ' nalet-econ' : ''}">`
                     + `<td>${r.i}.</td>`
                     + `<td>${cz(r.J)} / ${cz(r.B)}</td>`
@@ -379,7 +401,7 @@
                     + `<td>${cz(r.la)}</td>`
                     + `<td>${cz(r.xp)}</td>`
                     + `<td>${cz(r.xpPerJet, 2)}</td>`
-                    + `<td title="odehraných tahů do dalšího útoku: ${r.T}">${turns}</td>`
+                    + `<td title="odehraných tahů do dalšího útoku: ${cz(r.T, 1)}">${turns}</td>`
                     + `<td><strong>${cz(r.xpPerTurn)}</strong></td>`
                     + `<td>${cz(r.cumXp)}</td>`
                     + `<td>${cz(r.cumT)}</td>`
@@ -398,7 +420,8 @@
             const list = b.sweep.slice();
             if (b.own && !list.some(q => Math.abs(q.start - p.start) < 1)) list.push(p);
             list.sort((x, y) => x.start - y.start);
-            const lo = list[0], end = q => q.rows[q.stop - 1];
+            const lo = list[0], none = { cumXp: 0, cumT: 0 };
+            const end = q => q.stop ? q.rows[q.stop - 1] : none;
             const head = ['Posílat', 'Útoků', 'Celkem XP', 'Celkem tahů', 'Průměr XP za tah',
                 'Navíc proti nejmenšímu', `Zisk nad laťkou (XP − ${cz(b.lambda)} × tahy)`];
             const body = list.map(q => {
@@ -411,13 +434,17 @@
                     q.start >= q.first.cap * 0.999 ? 'jeho strop' : ''].filter(Boolean).join(', ');
                 return `<tr class="${cls}">`
                     + `<td><strong>${cz(q.start)}</strong> <span class="nalet-sub">${cz(q.start / q.first.unit, 2)}×${tag ? ', ' + tag : ''}</span></td>`
-                    + `<td>${q.stop}</td><td>${cz(e.cumXp)}</td><td>${cz(e.cumT, 1)}</td><td>${cz(e.cumRate)}</td>`
-                    + `<td>${extra}</td><td><strong>${cz(q.net)}</strong></td></tr>`;
+                    + (q.stop
+                        ? `<td>${q.stop}</td><td>${cz(e.cumXp)}</td><td>${cz(e.cumT, 1)}</td><td>${cz(e.cumRate)}</td>`
+                        : '<td>0</td><td>–</td><td>–</td><td>–</td>')
+                    + `<td>${extra}</td><td>${q.stop ? `<strong>${cz(q.net)}</strong>` : 'nevyplatí se'}</td></tr>`;
             }).join('');
             return `<h3 class="nalet-h">Jak velký útok se vyplatí</h3>`
-                + `<p class="plan-hint">Každá velikost hraje kolo do stejné laťky ${cz(b.lambda)} XP za tah. `
-                + `Víc stíhaček dá víc XP, ale stojí víc tahů (větší ztráty k náhradě, nižší připravenost). `
-                + `Vyplatí se, jen když XP navíc přijde aspoň za ${cz(b.lambda)} na tah navíc; „Zisk nad laťkou“ to sčítá.</p>`
+                + `<p class="plan-hint"><strong>Laťka</strong> = nejméně XP za tah, za které se ještě vyplatí útočit: `
+                + `${cz(b.lambda)} XP, tj. ${cz(pos(read().cutoff, 80))} % z toho, co za tah dají první 3 útoky nejlepší velikosti. `
+                + `Každá velikost útočí, dokud útoky dávají aspoň laťku. Víc stíhaček dá víc XP, ale stojí víc tahů `
+                + `(víc ztrát k náhradě, delší dopřipravení); vyplatí se, jen když XP navíc přijdou aspoň za laťku na tah navíc. `
+                + `Zisk nad laťkou = celkem XP − laťka × tahy: o kolik kolo vynese víc, než kdyby každý jeho tah dal jen laťku.</p>`
                 + `<div class="nalet-scroll"><table class="vis_tbl nalet-plan nalet-sizes"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${body}</table></div>`;
         };
 

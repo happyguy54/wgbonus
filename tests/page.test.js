@@ -70,12 +70,14 @@ section('the default plan: start at 1.2× and hold it until his cap');
         p.rows.every(r => r.send <= Math.max(r.min, Math.min(p.start, r.cap)) + 1e-6));
     ok('raids 1–3 the same, then his cap', p.rows[1].send === p.rows[0].send && p.rows[3].atCap);
     eq('raid 1: 36 % of the army → readiness ~83.7 %', p.rows[0].rAfter, 100 - 4.5 * 10 * p.start / 210000, 1e-9);
-    eq('…7 turns back to 98 % (4 passive to 91.7, 3 with dotace)', p.rows[0].readyTurns, 7);
-    eq('dotace every turn: 5', plan({ dotace: 'always' }).rows[0].readyTurns, 5);
+    // ~83.7 → 4 passive turns of +2 → ~91.7, then +1 +2 dotace twice → ~97.7, then the part of one more
+    const ra = p.rows[0].rAfter;
+    eq('…6.1 turns back to 98 % (4 passive, 2 with dotace, then a tenth of one more)', p.rows[0].readyTurns, 6 + (98 - ra - 14) / 3, 1e-9);
+    eq('dotace every turn: 4.1', plan({ dotace: 'always' }).rows[0].readyTurns, 4 + (98 - ra - 14) / 3, 1e-9);
     p.rows.forEach(r => eq(`raid ${r.i}: cost = max(2 + re-ready, losses ÷ production)`, r.cost, Math.max(2 + r.readyTurns, r.la / 1150), 1e-9));
     ok('XP per turn = XP ÷ cost', p.rows.every(r => Math.abs(r.xpPerTurn - r.xp / r.cost) < 1e-9));
     ok('stop between raid 5 and 9 of 10', p.stop >= 5 && p.stop <= 9);
-    eq('the bar is 80 % of the best raid', p.lambda, 0.8 * p.best, 1e-9);
+    eq('the bar is 80 % of the first 3 raids\' XP per turn', p.lambda, 0.8 * p.rows[2].cumXp / p.rows[2].cumT, 1e-9);
     ok('the raid after the stop is below the bar', p.rows[p.stop].xpPerTurn < p.lambda);
     ok('the stop is where XP − bar × turns peaks', p.rows.every(r => r.cumXp - p.lambda * r.cumT <= p.net + 1e-6));
 }
@@ -87,7 +89,7 @@ section('send size: every size from the minimum to his cap, one bar for all');
     eq('smallest = 1.2× his strength', first.start / first.first.unit, 1.2, 1e-9);
     eq('largest = his cap (3.44 × his jets)', last.start, last.first.cap, 1e-6);
     ok('one bar for every size', b.sweep.every(q => q.lambda === b.lambda));
-    eq('bar = 80 % of the best raid of all sizes', b.lambda, 0.8 * Math.max(...b.sweep.map(q => q.best)), 1e-9);
+    eq('bar = 80 % of the best first 3 raids of any size', b.lambda, 0.8 * Math.max(...b.sweep.map(q => q.lead)), 1e-9);
     ok('every size stops where its raid falls below the bar',
         b.sweep.every(q => q.stop === q.rows.length || q.rows[q.stop].xpPerTurn < b.lambda));
     ok('the plan is the size with the most XP above the bar', b.plan === b.sweep[b.bestIdx]
@@ -104,6 +106,15 @@ section('send size: every size from the minimum to his cap, one bar for all');
     // sets the turns, and more jets are nearly free
     const strong = P.planBest(Object.assign({}, GHOST, { yourPct: 210, army: '' }));
     ok('strong attacker: the best size is well above the minimum', strong.plan.start / strong.plan.first.unit > 1.5);
+    // the user's test 7.12: +200 % against +200 %, dotace every turn. Losses are
+    // small, re-ready sets the turns; whole turns went 2, 3, 2 … and the stop
+    // jumped 1 → 5 → 1 between sizes, with negative gains.
+    const u = P.planBest(Object.assign({}, GHOST, { yourPct: 200, hisPct: 200, dotace: 'always' }));
+    ok('user test: no size shows a loss against the bar', u.sweep.every(q => q.net >= 0));
+    ok('user test: from raid 2 on, XP per turn only falls (no 2-3-2 zigzag)', u.sweep.every(q =>
+        q.rows.slice(2).every((r, k) => r.xpPerTurn <= q.rows[k + 1].xpPerTurn * 1.001)));
+    ok('user test: the best size is near his cap', u.plan.start / u.plan.first.unit > 3);
+    ok('user test: rounds get longer with size up to the best', u.sweep[0].stop <= u.plan.stop);
     const own = P.planBest(Object.assign({}, GHOST, { start: 90000 }));
     ok('a start in the form: that plan, the best size beside it', own.own && Math.abs(own.plan.start - 90000) < 1e-6
         && own.sweep[own.bestIdx].net >= own.plan.net);
@@ -121,6 +132,9 @@ eq('87 % → 98 %, dotace from 90: 5 turns (the user\'s 2 + 5)', P.reReady(87, 9
 eq('83 % → 98 %, dotace every turn: 5 turns', P.reReady(83, 98, 'always').turns, 5);
 eq('83 % → 98 %, no dotace: 11 turns', P.reReady(83, 98, 'never').turns, 11);
 eq('already there: 0 turns', P.reReady(98.5, 98, 'from90').turns, 0);
+eq('planner counts the last turn in part: 87 → 98 in 4⅓', P.reReadyFrac(87, 98, 'from90').turns, 4 + 1 / 3, 1e-9);
+eq('…and ends exactly at the target', P.reReadyFrac(87, 98, 'from90').r, 98);
+eq('not even raid 1 above the bar: 0 raids', P.stopAt([{ xp: 100, cumXp: 100, cumT: 1 }], 200), 0);
 eq('sending 3× the army still leaves 40 %', plan({ army: 25000 }).rows[0].rAfter, 40);
 
 section('switching to the economic general');
@@ -155,4 +169,4 @@ ok('0 % bonus is a bonus', plan({ yourPct: 0 }) !== null);
     ok('form strings work', P.planRound(Object.fromEntries(Object.entries(GHOST).map(([k, v]) => [k, typeof v === 'boolean' ? v : String(v)]))).rows.length === 10);
 }
 
-done();
+process.exit(done() ? 1 : 0);
