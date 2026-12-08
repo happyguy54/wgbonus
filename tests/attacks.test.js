@@ -1198,6 +1198,9 @@ section('XP before the attack against prestiž (2026-12-01)');
     eq('counted', res.utocnik, 2);
     const s1 = A.scopeFor(by('a1'), {}), s2 = A.scopeFor(by('a2'), {});
     eq('marze and pod_carou', `${s1.marze}/${s1.pod_carou} ${s2.marze}/${s2.pod_carou}`, '-100/1 1400/0');
+    ok('pod_2_carou: 0 just past the line, 1 past twice the prestiž, 0 without a reading',
+        s1.pod_2_carou === 0 && s2.pod_2_carou === 0 && A.scopeFor(Object.assign({}, by('a1'), { prestiz_utocnik: 40000 }), {}).pod_2_carou === 1
+        && A.scopeFor(by('a3'), {}).pod_2_carou === 0);
     const s3 = A.scopeFor(by('a3'), {});
     ok('no reading: marze NaN, pod_carou 0 (a formula keeps the attack), marze_znama 0',
         Number.isNaN(s3.marze) && s3.pod_carou === 0 && s3.marze_znama === 0 && s1.marze_znama === 1);

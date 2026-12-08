@@ -1405,6 +1405,26 @@ fractions of a turn; the run in whole turns: 28 turns, 1 634).
   −11 %, which the page's calculator confirms (+465 % → +404 %). His defence XP
   ≈ 0.4 × yours per raid.
 
+## Noční preset "(9.12)": the same cut again past 2× (2026-12-09)
+
+Big noční of this age sat 10-25 % under the line: all 21 points more than 10 %
+low above X 10k were attacks whose attacker's XP before the attack was over twice
+his prestiž (#31 from 3.12, #65 on 7.12; exact readings). Two rounds cross 2×
+mid-round and drop at the crossing at the same size: #65→#134 7.12 0.92 → 0.81,
+#31→#94 3.12 0.86 → 0.78. Fitted on the 30 attacks past 2× the extra step is
+×0.865 (0.85-0.88 leaving out any attacker or round); past 1× (248 attacks)
+0.87-0.875. The user's idea that it is one consistent step fits best: ×0.875 per
+line crossed, and the rank penalty multiplying (not the lower of the two):
+`strop(0.25 · valka_xp · NEUSPECH · ZTRATY · PPOMER · HPOS · mozek) ·
+0.875^(pod_carou + pod_2_carou)`. On 536 trusted noční of this age: within 5 %
+78.0 → 89.4 %, within 10 % 94.2 → 98.1 %, median |q−1| 2.66 → 2.11 %.
+New variable pod_2_carou (attacks.js: XP before the attack > 2 × prestiž; 0
+without a reading, so no attack is dropped). Still open: the 6 biggest openers
+(X ≥ 14k, #31 and #65) sit ~10 % low (a lower noční cap?); týl and partisan keep
+the old rule (too little data past the line). The noční list on the Útoky tab is
+now one newer (9.12), one older (4.12) and the power one (pd^0.65), as the user
+asked; the round planner's noční XP still uses the 0.85 cut.
+
 ## Presets "(4.12)": nálet past the line 5 % (2026-12-04)
 
 The user left the choice to the data ("make the fit more stable"): nálet past

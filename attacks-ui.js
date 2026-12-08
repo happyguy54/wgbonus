@@ -408,6 +408,7 @@
         ['xp_z_hodnosti', '1 když xp_utocnik není z odečtu, ale z chvíle, kdy útočník dosáhl hodnosti (práh hodnosti + vše získané mezi tím, do 72 h), jinak 0'],
         ['marze', 'prestiž útočníka minus jeho zkušenosti před útokem (záporné = zkušenosti nad prestiží); bez odečtu i odhadu prázdné'],
         ['pod_carou', '1 když měl útočník před útokem víc zkušeností než prestiže, jinak 0 (i když to nevíme - viz marze_znama), takže vzorec s ním nevyřadí žádný útok'],
+        ['pod_2_carou', '1 když měl útočník před útokem víc než dvojnásobek zkušeností proti prestiži, jinak 0 (i když to nevíme), takže vzorec s ním nevyřadí žádný útok'],
         ['marze_znama', '1 když jsou zkušenosti útočníka před útokem známé (odečet nebo odhad z hodnosti), jinak 0'],
         ['valka_prvni_hodina', '1 v první hodině plné války (12-13 h po vyhlášení nebo obnovení války mezi naší aliancí a aliancí cíle, ať ji vyhlásil kdokoli), jinak 0 - zkušenosti +10 %'],
         ['obrana', '1 u naší obrany (útok nepřítele na nás), jinak 0'],
@@ -1793,13 +1794,16 @@
             // the late spread only goes 19.2 -> 17.6 %. A free level per attacker
             // and day gives 10.1 %: the level belongs to the attacker on that day.
             // 2.12.: + the 2.5x loss bend (ZTRATY) and the prestiž line (CARA).
+            // 9.12.: noční past the line cut the same again past 2x XP/prestiž (x0.875 per line: 0.875 past 1x,
+            // 0.766 past 2x; two rounds crossing 2x mid-round drop 10-12 % at the same size), and the rank penalty
+            // multiplies instead of taking the lower of the two: 536 noční of this age within 5 % 78 -> 89 %.
+            ['noční tažení (9.12)', `strop(0.25 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS} * mozek) * pow(0.875, pod_carou + pod_2_carou)`],
             ['noční tažení (4.12)', `strop(0.25 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS} * mozek) * ${CARA('0.15')}`],
             ['týl (4.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
             ['partyzánský (4.12)', `strop(max(150, 0.32 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
             ['taktický nálet (4.12)', `strop(max(150, 0.36 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.05')}`],
             ['vniknutí do bunkrů (4.12, předběžné)', `strop(max(150, 0.33 * valka_xp * ${NEUSPECH} * ${ZTRATY} * ${PPOMER} * ${HPOS}) * mozek) * ${CARA('0.15')}`],
-            // The same before the 2.12. corrections, for comparison.
-            ['noční tažení (26.11)', `strop(0.25 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS} * mozek)`],
+            // The nálet before the 2.12. corrections, for comparison (one newer and one older per type, plus the power ones).
             ['taktický nálet (26.11)', `strop(max(150, 0.36 * valka_xp * ${NEUSPECH} * (defense_prestiz + attack_prestiz / 3) * ${PPOMER} * ${HPOS}) * mozek)`],
             // Our XP as the DEFENDER (2026-11-25; chart "z našich obran"): a mirror
             // of the attacker formula - the enemy's losses count in full and ours
@@ -1821,7 +1825,6 @@
             // at most 20 %, from rank 5) - a higher-ranked defender gives nothing
             // extra; and 0.96 per attacker rank. Spread per attack 12.8 % against
             // 18 % for the pd^0.65 presets refitted (1013 attacks).
-            ['noční tažení (log-poměr, 9.11)', `10 * ${WAR2} * (defense_prestiz + attack_lost) * ${PR2} * ${HL2} * ${RK2} * mozek`],
             ['týl (log-poměr, 9.11)', `max(150, 13.5 * ${WAR2} * (defense_prestiz + attack_prestiz / 3) * ${PR2} * ${HL2} * ${RK2}) * mozek`],
             ['partyzánský (log-poměr, 9.11)', `max(150, 16 * ${WAR2} * (defense_prestiz + 0.2 * attack_prestiz) * ${PR2} * ${HL2} * ${RK2}) * mozek`],
             ['ztráty v jednotkách', 'defense_lost + 0.25 * attack_lost'],

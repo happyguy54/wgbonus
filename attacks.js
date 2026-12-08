@@ -1952,6 +1952,8 @@
             out.marze = pa - out.xp_utocnik;
             out.marze_znama = Number.isFinite(out.marze) ? 1 : 0;
             out.pod_carou = out.marze_znama && out.marze < 0 ? 1 : 0;
+            // past 2x: XP before the attack above twice his prestiž; the game cuts noční XP again there (9.12)
+            out.pod_2_carou = out.marze_znama && out.xp_utocnik > 2 * pa ? 1 : 0;
         }
 
         const P = (s.prestigeValues && typeof s.prestigeValues === 'object')

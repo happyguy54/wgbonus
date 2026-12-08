@@ -35,6 +35,7 @@ const presetRank = row => (row.hu >= 5 && row.hu - row.hd > 1) ? 1 - Math.min(20
 // the rank rule. o.v26 gives the "(26.11)" presets.
 const CUT = { nocni: 0.15, tyl: 0.15, partyzansky: 0.15, nalet: 0.05 };  // presets "(4.12)"
 const pastLine = row => row.xpU != null && row.pa - row.xpU < 0 ? 1 : 0;
+const past2 = row => row.xpU != null && row.xpU > 2 * row.pa ? 1 : 0;
 function current(row, o = {}) {
     const c = (o.c || C24)[row.typ];
     if (!c) return null;
@@ -45,7 +46,9 @@ function current(row, o = {}) {
     if (row.typ !== 'nocni') x = Math.max(150, x);
     x *= row.mozek;
     x = o.noCap ? x : strop(x);
-    if (!o.v26) x *= Math.min(1, (1 - (CUT[row.typ] || 0) * pastLine(row)) / presetRank(row));
+    // noční since 9.12: x0.875 per prestiž line crossed (past 1x, past 2x), the rank penalty kept (it multiplies)
+    if (!o.v26 && row.typ === 'nocni' && !o.v412) x *= Math.pow(0.875, pastLine(row) + past2(row));
+    else if (!o.v26) x *= Math.min(1, (1 - (CUT[row.typ] || 0) * pastLine(row)) / presetRank(row));
     return x;
 }
 const current26 = (row, o = {}) => current(row, Object.assign({}, o, { v26: true }));
