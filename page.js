@@ -4,20 +4,25 @@
  * The planner plays a whole round of taktické nálety on one target: how many
  * jets to send in each raid, what he and you lose, the XP of each raid, and
  * the turns each raid costs (2 for the attack, then re-ready or refill). The
- * laws were fitted on #95's raids on .ghost, 30.11.–7.12.2026 (analyza/
- * README.md, "Nálety"):
+ * laws were fitted on #95's raids on .ghost, 30.11.–8.12.2026, and checked on
+ * maze's and others' raids (analyza/README.md, "Nálety"):
  *   - a raid wins when your jets × your bonus beat (his jets + ½ bunkers) ×
  *     his bonus; every raid so far opened at 1.18–1.30× and won;
- *   - he loses 0.0574 × (your jets ÷ his jets)^0.83 of his jets, at most 16 %,
- *     whatever the bonuses (13 raids, ±3.2 %);
- *   - bunkers: 0.97 % of the jets you send, at most 4 % of his;
+ *   - he loses 4.85 % of the jets you send in jets, at most 16 % of his, and
+ *     0.97 % in bunkers, at most 4 % of his, whatever the bonuses: where
+ *     neither cap holds, his jets lost are exactly 5 × his bunkers lost (18
+ *     raids of several attackers, 4.994–5.007; the old fit 0.0574 ×
+ *     (sent ÷ his jets)^0.83 was this line seen through the cap);
  *     bases: 5 % (Opevněné vojenské základny; 10 % without);
  *     spokojenost: 14 % of (spokojenost − 60);
- *   - you lose 0.208 × sent^0.72 × (his jets + ½ bunkers)^0.22 ×
- *     (his bonus ÷ yours)^1.2 (the 7 raids of 7.12 with a known send: 6
- *     within 2 %, raid 6 −4 %; both generals; the exponents from 34 raids of
- *     30.11–6.12, ±5.6 %); at his readiness r below 100 his bonus is at 100
- *     and the loss × (r/100)^0.9 (one event, #152);
+ *   - you lose 0.098 × sent × (his bonus ÷ yours), not depending on how many
+ *     jets or bunkers he has: 22 raids of 6.–7.12 whose send his bunker loss
+ *     gives (0.97 % of it under his cap) fit to ±0.6 % (sent^0.98, his units
+ *     ^0.00, the economic general ×1.40 = your bonus without Stratég); 52
+ *     raids of maze and others: sent^1.01, ±2.5 % (the old sent^0.72 ×
+ *     (his jets + ½ bunkers)^0.22 × ratio^1.2: ±4.5 % and ±6 %); at his
+ *     readiness r below 100 his bonus is at 100 and the loss × (r/100)^0.9
+ *     (one event, #152);
  *   - XP: the nálet preset "(4.12)" of the Útoky tab.
  *
  * Below it, planCombined plans a whole round of týl, noční tažení and nálet on
@@ -30,10 +35,12 @@
     const { Math, Number, Object, Array } = root;
 
     const M = {
-        KILL_K: 0.0574, KILL_X: 0.83, KILL_CAP: 0.16,
+        // his jets lost: KILL_K × sent (KILL_X 1), at most KILL_CAP of his; = 5 × BUNK_K (8.12)
+        KILL_K: 0.0485, KILL_X: 1, KILL_CAP: 0.16,
         BUNK_K: 0.0097, BUNK_CAP: 0.04,
         BASES: 0.05, BASES_OPEN: 0.10, SPOK: 0.14, SPOK_FLOOR: 60,
-        LOSS_C: 0.208, LOSS_N: 0.72, LOSS_J: 0.22, LOSS_R: 1.2,
+        // your jets lost: LOSS_C × sent^LOSS_N × (his jets + ½ bunkers)^LOSS_J × (his ÷ yours)^LOSS_R (8.12 refit)
+        LOSS_C: 0.098, LOSS_N: 1, LOSS_J: 0, LOSS_R: 1,
         PR_JET: 3.5, PR_BUNKER: 3.5, PR_BASE: 5,
         XP_C: 0.36, XP_FLOOR: 150, XP_CAP: 18000, LINE_CUT: 0.05, MOZEK: 1.25,
         ROBO: 1.2,
@@ -41,7 +48,7 @@
         // per level, help valky.htm 6.3.3; abilities multiply (6.3.2)
         GEN: { strateg: 0.05, nacionalista: 0.03, osvoboditel: 0.04 },
     };
-    const CAP_RATIO = Math.pow(M.KILL_CAP / M.KILL_K, 1 / M.KILL_X);   // ≈ 3.44
+    const CAP_RATIO = Math.pow(M.KILL_CAP / M.KILL_K, 1 / M.KILL_X);   // ≈ 3.30
 
     const num = v => (v === '' || v === null || v === undefined) ? NaN : Number(v);
     const pos = (v, d) => { const n = num(v); return n > 0 ? n : d; };
@@ -2564,10 +2571,10 @@
             `${ASS} <strong>Noční – vaše ztráty</strong> = 0,091 × poslaní × u (zde ≈ ${share} % poslaných; na #152 9–11 %); tvar je předpoklad, konstanta z #152.`,
             `${OK} <strong>Noční – XP</strong>: preset noční (c 0,25, bez minima, za čarou −15 %); 74 ze 79 nočních do 5 %.`,
             `${OK} <strong>Nálet – co ověřeno</strong>: strop jeho ztrát 16 % stíhaček, bunkry 0,97 % poslaných (nejvýš 4 %), základny ${c.fortified ? '5 % (opevněné)' : '10 % (bez opevnění podle nápovědy, na náletu neměřeno)'}, spokojenost, výše XP (preset 4.12).`,
-            `${EST} <strong>Nálet – odhad</strong>: jeho ztráty stíhaček pod stropem a vaše ztráty (zákony plánovače náletu výše; tvar zákona daty jistý není; 7. 12.: vaše ztráty do 2 % v 6 ze 7 útoků, 6. útok −4 %; pozdní útoky dávají v modelu o 6–10 % méně XP, než přišlo).`,
+            `${EST} <strong>Nálet – odhad</strong>: jeho ztráty stíhaček pod stropem a vaše ztráty (zákony plánovače náletu výše: jeho ztráty 4,85 % poslaných, bez stropu přesně 5× jeho ztráta bunkrů v 18 náletech různých hráčů; vaše ztráty úměrně poslaným, ±0,6 % u 22 útoků #95 na .ghosta se známým počtem stíhaček, ±2,5 % u 52 náletů mazea a dalších; pozdní útoky dávají v modelu o 6–10 % méně XP, než přišlo).`,
             `<strong>Nálet – velikost</strong>: 1,2×, 1,4×, 1,7×, 2×, 2,5× jeho síly, velikost z plánovače náletu, jeho strop nebo všechny stíhačky. Jde-li jen nálet (žádný plán s týlem ani nočním), je kolo přímo plán náletu výše: jeho útoky, jeho čísla, jeho laťka i jeho verdikt (s limitem tahů jen útoky, které se vejdou; máte-li méně stíhaček, než posílá, samotné nálety s vašimi). Jinak jsou útoky plánu náletu výše jedním z plánů kola, spočítané podle zákonů kola: kolo mezi útoky odehraje i tahy náhrady ztrát, které plánovač náletu jen připočte (další, menší útok pošle, jakmile je připravený). V nich se vaše připravenost dál obnovuje a vaše prestiž roste o vyrobené stíhačky, takže tytéž útoky dají podle kola skoro vždy méně XP a někdy zaberou méně tahů: s méně než 10 útoky obvykle nanejvýš o 2 % XP a tah, s 10 a víc útoky zhruba v polovině případů o 3 % a víc, v desetině o víc než 10 % XP (nejvýš ~30 % a o několik tahů). Vlastní čísla plánovače se s plány kola nesrovnávají a do laťky nevstupují. Jako samotné nálety je ukážu, když dají nejvýš o 1,5 tahu (v XP při laťce) méně než nejlepší samotné nálety (celé tahy samy posunou součet o tah nebo dva), laťku dají, pokud ji dají ty nejlepší, a když s nimi místo všech samotných náletů vyhraje stejný druh plánu (samotné nálety, nebo plán s týlem či nočním) jako se všemi plány: o druhu útoků rozhodují všechny plány kola, ne útoky plánu náletu. Jinak ukážu nejlepší samotné nálety kola a napíšu proč. S limitem tahů jen útoky, které se vejdou.`,
             `${FIT} <strong>Nálet po týlech</strong>: vaše ztráty × (jeho připravenost ÷ 100)<sup>0,9</sup> (jediný případ, #152 4. 12.).`,
-            `${HELP} <strong>Vaše připravenost</strong> klesne o (pokles na 10 % armády) × 10 × poslané jednotky ÷ armáda; každá jednotka (stíhačka, mech, tank) počítá 1 (nápověda 6.2.4: čím větší část armády útočí, tím víc klesá). Armáda = všechny vaše jednotky i s bunkry, aspoň stíhačky, mechové a tanky z formuláře (pak pokles na 10 % armády úměrně zvednu: byl změřený na zadané armádě); roste o výrobu během tahů útoku a klesá o ztráty (jako v plánovači náletu). Dopřipravení na cíl jako u náletu. U nočního se to nikdy neměřilo: zprávy neuvádějí, kolik mechů šlo, a mechy poslané na #152 jsou odvozené – s nimi by tam 8 nočních (4. 12.) stálo 96 tahů (s dotací v každém tahu 71), viděno ~60. Sedělo by to, jen kdyby šlo méně mechů, nebo kdyby noční ubíral na poslanou jednotku méně připravenosti než nálet (78k stíhaček → 83 %); rozhodne jeden noční s počtem poslaných mechů a připraveností před ním a po něm.`,
+            `${HELP} <strong>Vaše připravenost</strong> klesne o (pokles na 10 % armády) × 10 × poslané jednotky ÷ armáda; každá jednotka (stíhačka, mech, tank) počítá 1 (nápověda 6.2.4: čím větší část armády útočí, tím víc klesá). Armáda = všechny vaše jednotky i s bunkry, aspoň stíhačky, mechové a tanky z formuláře (pak pokles na 10 % armády úměrně zvednu: byl změřený na zadané armádě); roste o výrobu během tahů útoku a klesá o ztráty (jako v plánovači náletu). Dopřipravení na cíl jako u náletu. U nočního se to nikdy neměřilo: zprávy neuvádějí, kolik mechů šlo, a mechy poslané na #152 jsou odvozené – s nimi by tam 8 nočních (4. 12.) stálo 97 tahů (s dotací v každém tahu 71), viděno ~60. Sedělo by to, jen kdyby šlo méně mechů, nebo kdyby noční ubíral na poslanou jednotku méně připravenosti než nálet (78k stíhaček → 83 %); rozhodne jeden noční s počtem poslaných mechů a připraveností před ním a po něm.`,
             `${ASS} <strong>Tahy útoku</strong> = to delší z: 2 + dopřipravení, nebo tahy, které vyrobí ztracené jednotky – jako v plánovači náletu. Jedna výroba pro všechny jednotky (stíhačky ${cz(c.prod)}, mechové ${cz(c.prodM)}, tanky ${cz(c.prodT)} za tah; tanky odhad): co se vyrobí navíc, jde do zásoby (v tazích výroby) na ztráty dalších útoků${c.bankAcross ? ', i jiného typu – třeba tahy týlů vyrobí mechy na ztráty pozdějších nočních' : ' jen téhož typu: každý typ útoku má vlastní zásobu, nálety po týlu pokračují s tou, kterou nechaly nálety před ním'} (zaškrtávátko „Výroba během útoků jde do zásoby i pro další typ útoku“). Vaše zásoba jednotek je, jak ji zadáte.`,
             `${ASS} <strong>On během kola nehraje tahy</strong>: na .ghostovi to platilo v 6 kolech náletů (až 12 útoků), na #49 a #152 ve 3 dalších; jiné cíle se mezi týly obnovovaly a kola s týlem a nočním bývají delší.`,
             `<strong>Výběr</strong>: vše v celých tazích, jak se kolo hraje. Laťka = ${barLaw}; zisk nad laťkou = XP − laťka × tahy. Vyhraje největší zisk, při skoro shodě (do desetiny tahu) méně tahů; když laťku nedá žádný plán, ukážu ten s nejvíc XP za tah. Hraje-li vítěz nálety před týlem, zkusím ještě týl hned, jak jde (nálety rozdělené kolem něj, v celých tazích); vezmu to, jen když to dá o víc než desetinu tahu víc. Bloky nejvýš: týl ${K.MAX.T}×, noční ${K.MAX.N}×, nálet ${K.MAX.A}× (plán náletu výše má tolik útoků, kolik mu dovolí jeho „Počet útoků“). Prošel jsem ${cz(res.count)} ${plural(res.count, FORMS.plan)}${extraText(res)} za ${cz(res.ms)} ms.`,
