@@ -45,6 +45,9 @@
         // his Protiletecká obrana (help techno.htm): bunkers defend double against a nálet (his strength counts
         // them whole, not half), your jets lost +20 % in every attack, buildings destroyed by a nálet −20 %
         PO_LOSS: 1.2, PO_BASES: 0.8,
+        // his defending general Vlastenec (help 6.3.3): your unit losses +2 % per level in every attack (his +4 %
+        // defence per level comes with his bonus from the Bonus tab)
+        VLAST_LOSS: 0.02,
         XP_C: 0.36, XP_FLOOR: 150, XP_CAP: 18000, LINE_CUT: 0.05, MOZEK: 1.25,
         ROBO: 1.2,
         READY_FLOOR: 40, DOTACE: 2,
@@ -243,6 +246,7 @@
         const S0 = Number.isFinite(num(o.S)) ? num(o.S) : null, Z0 = pos(o.Z, 0);
         const basesK = flag(o.fortified, true) ? M.BASES : M.BASES_OPEN;
         const po = flag(o.po, false), bW = po ? 1 : 0.5;   // his Protiletecká obrana (M.PO_*)
+        const vlast = Math.max(0, num(o.vlast) || 0), vlastF = 1 + M.VLAST_LOSS * vlast;   // his Vlastenec level
         const hisAt = (z, s) => H0 * (1 + w + basesEffect(z, land)) / (1 + w + basesEffect(Z0, land))
             * (S0 === null ? 1 : spokF(s) / spokF(S0));
         const gens = { strateg: !!o.strateg, nacionalista: !!o.nacionalista, osvoboditel: !!o.osvoboditel };
@@ -284,7 +288,7 @@
             const lb = Math.min(M.BUNK_CAP * B, M.BUNK_K * send);
             const lz = basesK * Z * (po ? M.PO_BASES : 1);
             const la = M.LOSS_C * Math.pow(send, M.LOSS_N) * Math.pow(J + B / 2, M.LOSS_J) * Math.pow(n.H100 / n.Y, M.LOSS_R)
-                * Math.pow(rH, K.NAL.RH_EXP) * (po ? M.PO_LOSS : 1);
+                * Math.pow(rH, K.NAL.RH_EXP) * (po ? M.PO_LOSS : 1) * vlastF;
             const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz, A = M.PR_JET * la;
             const xp = xpRaid({ D, A, pa, pd, war, mozek: o.mozek, line: o.line, rankPen });
             const share = army > 0 ? send / army : null;
@@ -344,7 +348,7 @@
             start, startShort: startIn !== null && startIn < first.min, rH: rH * 100,
             first, CAP_RATIO, readinessKnown: army0 !== null, army: army0,
             // the army raised to your jets + mechs + tanks of the round form, and the drop with it (null when not)
-            po,
+            po, vlast,
             armyRaised: army0 !== null && army0 > pos(o.army, 0) + 1e-9 ? { from: pos(o.army, 0), to: army0, drop: dropIn, dropTo: drop } : null,
             roboGenClash: !!o.robo && (gens.nacionalista || gens.osvoboditel),
         };
@@ -522,11 +526,11 @@
         if (!(H0 > 0) || !(base > 0)) return null;
         const land = pos(o.land, 0), w = Number.isFinite(num(o.w)) ? num(o.w) / 100 : 0.4;
         const S0 = Number.isFinite(num(o.S)) ? num(o.S) : null, Z0 = pos(o.Z, 0);
-        const fortified = flag(o.fortified, true), po = flag(o.po, false);
+        const fortified = flag(o.fortified, true), po = flag(o.po, false), vlast = Math.max(0, num(o.vlast) || 0);
         const known = { J: finite(o.J) && num(o.J) >= 0, T: finite(o.T) && num(o.T) >= 0, M: finite(o.M) && num(o.M) >= 0, X: finite(o.X) && num(o.X) >= 0 };
         const c = {
             H0, land, w, Z0, S0, den: 1 + w + basesEffect(Z0, land), spok0: S0 === null ? 1 : spokF(S0),
-            h6: num(o.hisRank) >= 6 ? K.NOC.H6 : 1, fortified, po,
+            h6: num(o.hisRank) >= 6 ? K.NOC.H6 : 1, fortified, po, vlast, vlastF: 1 + M.VLAST_LOSS * vlast,
             basesA: fortified ? M.BASES : M.BASES_OPEN, basesN: fortified ? K.NOC.SZ / 2 : K.NOC.SZ,
             base, baseR: base * (o.robo ? M.ROBO : 1),
             gens: { strateg: !!o.strateg, nacionalista: !!o.nacionalista, osvoboditel: !!o.osvoboditel },
@@ -614,7 +618,7 @@
         // a send of exactly his strength (margin 1) comes out as ρ 0.9999999999999999
         const rho = s.T >= 1 ? send * Y / (s.T * H) : Infinity, ok = rho >= K.TYL.RHO - 1e-9;
         const k = s.kT + 1, dr = driftAt(k);
-        const lost = K.TYL.LOSS * send;
+        const lost = K.TYL.LOSS * send * c.vlastF;
         const kappa = K.TYL.CT * Y / H100 * dr;
         const kt = Math.min(K.TYL.CAP * s.T, kappa * lost * 100 / s.rH);
         const drop = ok ? tylDrop(s.rH) : 0;
@@ -657,7 +661,7 @@
         const k = K.NOC.KN * Math.max(0, send / u - s.M);
         const kx = Math.min(K.NOC.SX * s.X, K.NOC.WX * k), kt = Math.min(K.NOC.ST * s.T, K.NOC.WT * k);
         const kf = Math.min(K.NOC.SF * s.J, K.NOC.WF * k), kz = c.basesN * s.Z, km = K.NOC.SM * s.M;
-        const lost = K.NOC.CN * send * u;
+        const lost = K.NOC.CN * send * u * c.vlastF;
         const D = K.NOC.PR_X * kx + K.NOC.PR_T * kt + K.NOC.PR_J * kf + K.NOC.PR_Z * kz + K.NOC.PR_M * km;
         const A = K.NOC.PR_M * lost, xp = xpOf(c, D, A, s, K.NOC.XP, false);
         const row = bare ? bareRow('N', send, lost, xp, A) : {
@@ -690,7 +694,7 @@
         const lb = Math.min(M.BUNK_CAP * s.B, M.BUNK_K * send);
         const lz = c.basesA * s.Z * (c.po ? M.PO_BASES : 1);
         const lost = M.LOSS_C * Math.pow(send, M.LOSS_N) * Math.pow(s.J + s.B / 2, M.LOSS_J)
-            * Math.pow(H100 / Y, M.LOSS_R) * rhLoss(s.rH) * (c.po ? M.PO_LOSS : 1);
+            * Math.pow(H100 / Y, M.LOSS_R) * rhLoss(s.rH) * (c.po ? M.PO_LOSS : 1) * c.vlastF;
         const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz, A = M.PR_JET * lost, xp = xpOf(c, D, A, s, K.NAL.XP, false);
         const row = bare ? bareRow('A', send, lost, xp, A) : {
             type: 'A', k: s.kA + 1, send, rho: send / unit, ok: true, unit, min, cap, his: s.J, hisB: s.B, rH: s.rH,
@@ -1601,6 +1605,9 @@
         // his Protiletecká obrana, as ticked among the Bonus tab's advances (no report shows it)
         const po = document.getElementById('checkbox-protiletecka');
         if (po) out.po = !!(po.checked && !po.disabled);
+        // his Vlastenec, as ticked among the Bonus tab's generals, at its general level
+        const vl = document.getElementById('checkbox-vlastenec');
+        if (vl) out.vlast = vl.checked ? Math.max(0, readNum(val('input-generaloveLevel')) || 0) : 0;
         return out;
     }
 
@@ -1795,7 +1802,7 @@
             const rh = got.rH0 !== undefined && got.rH0 < 100
                 ? ` Jeho připravenost na kartě Bonus je ${czr(got.rH0)} %: jeho taktickou obranu počítám při 100 % (${czPct1(got.hisPct)}) a připravenost jde do pole „Jeho připravenost“; počítají s ní oba plánovače.` : '';
             if (msg) msg.textContent = n
-                ? `${n === 1 ? 'Načtena 1 hodnota' : n <= 4 ? `Načteny ${n} hodnoty` : `Načteno ${n} hodnot`} z karty Bonus.${rh}${got.po === undefined ? '' : got.po ? ' Má zaškrtnutou Protileteckou obranu: vaše ztráty stíhaček +20 %, jeho bunkry brání dvojnásob, základen zničíte o 20 % méně.' : ' Protileteckou obranu zaškrtnutou nemá (farmy ji obvykle mají: zaškrtněte ji tady nebo v Pokrocích na kartě Bonus).'} Zkontrolujte jeho taktickou obranu: karta Bonus započte jeho generála a pokroky, `
+                ? `${n === 1 ? 'Načtena 1 hodnota' : n <= 4 ? `Načteny ${n} hodnoty` : `Načteno ${n} hodnot`} z karty Bonus.${rh}${got.po === undefined ? '' : got.po ? ' Má zaškrtnutou Protileteckou obranu: vaše ztráty stíhaček +20 %, jeho bunkry brání dvojnásob, základen zničíte o 20 % méně.' : ' Protileteckou obranu zaškrtnutou nemá (farmy ji obvykle mají: zaškrtněte ji tady nebo v Pokrocích na kartě Bonus).'}${got.vlast > 0 ? ` Jeho generál Vlastenec na úrovni ${czr(got.vlast)}: vaše ztráty jednotek +${czr(2 * got.vlast)} %.` : ''} Zkontrolujte jeho taktickou obranu: karta Bonus započte jeho generála a pokroky, `
                     + 'jen když je tam zaškrtnete (u .ghosta bez nich +161,8 % místo +465 %), a týl s nočním na ní závisí nejvíc.'
                 : 'Na kartě Bonus není vložená zpráva z rozvědky.';
             render();
@@ -2583,6 +2590,7 @@
             `${OK} <strong>Nálet – co ověřeno</strong>: strop jeho ztrát 16 % stíhaček, bunkry 0,97 % poslaných (nejvýš 4 %), základny ${c.fortified ? '5 % (opevněné)' : '10 % (bez opevnění podle nápovědy, na náletu neměřeno)'}, spokojenost, výše XP (preset 4.12).`,
             `${EST} <strong>Nálet – odhad</strong>: jeho ztráty stíhaček pod stropem a vaše ztráty (zákony plánovače náletu výše: jeho ztráty 4,85 % poslaných, bez stropu přesně 5× jeho ztráta bunkrů v 18 náletech různých hráčů; vaše ztráty úměrně poslaným, ±0,6 % u 22 útoků #95 na .ghosta se známým počtem stíhaček, ±2,5 % u 52 náletů mazea a dalších; pozdní útoky dávají v modelu o 6–10 % méně XP, než přišlo).`,
             `<strong>Nálet – velikost</strong>: 1,2×, 1,4×, 1,7×, 2×, 2,5× jeho síly, velikost z plánovače náletu, jeho strop nebo všechny stíhačky. Jde-li jen nálet (žádný plán s týlem ani nočním), je kolo přímo plán náletu výše: jeho útoky, jeho čísla, jeho laťka i jeho verdikt (s limitem tahů jen útoky, které se vejdou; máte-li méně stíhaček, než posílá, samotné nálety s vašimi). Jinak jsou útoky plánu náletu výše jedním z plánů kola, spočítané podle zákonů kola: kolo mezi útoky odehraje i tahy náhrady ztrát, které plánovač náletu jen připočte (další, menší útok pošle, jakmile je připravený). V nich se vaše připravenost dál obnovuje a vaše prestiž roste o vyrobené stíhačky, takže tytéž útoky dají podle kola skoro vždy méně XP a někdy zaberou méně tahů: s méně než 10 útoky obvykle nanejvýš o 2 % XP a tah, s 10 a víc útoky zhruba v polovině případů o 3 % a víc, v desetině o víc než 10 % XP (nejvýš ~30 % a o několik tahů). Vlastní čísla plánovače se s plány kola nesrovnávají a do laťky nevstupují. Jako samotné nálety je ukážu, když dají nejvýš o 1,5 tahu (v XP při laťce) méně než nejlepší samotné nálety (celé tahy samy posunou součet o tah nebo dva), laťku dají, pokud ji dají ty nejlepší, a když s nimi místo všech samotných náletů vyhraje stejný druh plánu (samotné nálety, nebo plán s týlem či nočním) jako se všemi plány: o druhu útoků rozhodují všechny plány kola, ne útoky plánu náletu. Jinak ukážu nejlepší samotné nálety kola a napíšu proč. S limitem tahů jen útoky, které se vejdou.`,
+            `${HELP} <strong>Vlastenec</strong> (jeho obranný generál; nápověda 6.3.3): ${c.vlast > 0 ? `úroveň ${cz(c.vlast)}, vaše ztráty jednotek × ${cz(c.vlastF, 2)} v týlu, nočním i náletu` : 'nemá (pole „Jeho Vlastenec“ prázdné)'}; jeho +4 % obrany za úroveň je v jeho bonusu z karty Bonus.`,
             `${HELP} <strong>Protiletecká obrana</strong> (jeho pokrok; nápověda, Technologie): ${c.po ? 'zaškrtnutá' : 'nezaškrtnutá'}. Má-li ji, jeho bunkry brání proti náletu dvojnásob (v jeho síle a bezpečném minimu celé bunkry místo poloviny), vaše ztráty stíhaček jsou o 20 % vyšší a základen zničíte o 20 % méně. Na datech zatím neověřeno: .ghost ji nemá.`,
             `${FIT} <strong>Nálet po týlech</strong>: vaše ztráty × (jeho připravenost ÷ 100)<sup>0,9</sup> (jediný případ, #152 4. 12.).`,
             `${HELP} <strong>Vaše připravenost</strong> klesne o (pokles na 10 % armády) × 10 × poslané jednotky ÷ armáda; každá jednotka (stíhačka, mech, tank) počítá 1 (nápověda 6.2.4: čím větší část armády útočí, tím víc klesá). Armáda = všechny vaše jednotky i s bunkry, aspoň stíhačky, mechové a tanky z formuláře (pak pokles na 10 % armády úměrně zvednu: byl změřený na zadané armádě); roste o výrobu během tahů útoku a klesá o ztráty (jako v plánovači náletu). Dopřipravení na cíl jako u náletu. U nočního se to nikdy neměřilo: zprávy neuvádějí, kolik mechů šlo, a mechy poslané na #152 jsou odvozené – s nimi by tam 8 nočních (4. 12.) stálo 97 tahů (s dotací v každém tahu 71), viděno ~60. Sedělo by to, jen kdyby šlo méně mechů, nebo kdyby noční ubíral na poslanou jednotku méně připravenosti než nálet (78k stíhaček → 83 %); rozhodne jeden noční s počtem poslaných mechů a připraveností před ním a po něm.`,

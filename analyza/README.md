@@ -1303,6 +1303,16 @@ his jets and bunkers lost stay as they are. The user: ghost doesn't have it
 first raids on a target with it will show whether +20 % and the doubled
 bunkers come out like this.
 
+**His Vlastenec (8.12).** His defending general's Vlastenec (help 6.3.3): your
+unit losses +2 % per level in every attack, and +4 % to his defence per level.
+The Bonus tab already counts the +4 % (normal defence + 0.04 × level), so it comes
+with his bonus on import; the planners now multiply your losses in nálet, týl and
+noční by 1 + 0.02 × his Vlastenec level ("Jeho Vlastenec (úroveň)", imported
+from the Bonus tab's Vlastenec tick and general level). Ghost has none, so the
+0.098 calibrated on him is clean; some of maze's targets had him (and some had
+Protiletecká obrana), which only shifts a round's constant in the within-round
+checks. Not checked on data yet.
+
 **Send size after the 8.12 refit.** With your losses in proportion to the
 send the real trend above is all that is left, and stronger: where his
 bonus is low the minimum is a small raid whose fixed turns (2 + re-ready)

@@ -39,6 +39,20 @@ section('his Protiletecká obrana (help techno.htm: bunkers defend double agains
     ok('týl untouched (no jets in it)', P.raidTyl(t1.c, P.cloneState(t1.s), { send: 30000 }, true).lost === P.raidTyl(t0.c, P.cloneState(t0.s), { send: 30000 }, true).lost);
 }
 
+section('his Vlastenec (help 6.3.3: your unit losses +2 % per level in every attack)');
+{
+    const a = plan({ sends: [70000], raids: 1 }).rows[0], b = plan({ sends: [70000], raids: 1, vlast: 8 }).rows[0];
+    eq('nálet: your jets lost × 1,16 at level 8', b.la / a.la, 1.16, 1e-9);
+    ok('…his losses, his strength and the safe minimum unchanged (his +4 % per level comes with his bonus)', b.lj === a.lj && b.lb === a.lb && b.lz === a.lz && b.unit === a.unit);
+    ok('empty or 0: no change', plan({ sends: [70000], raids: 1, vlast: '' }).rows[0].la === a.la && plan({ sends: [70000], raids: 1, vlast: 0 }).rows[0].la === a.la && plan({}).vlast === 0);
+    eq('with Protiletecká obrana too: × 1,2 × 1,16', plan({ sends: [70000], raids: 1, vlast: 8, po: true }).rows[0].la / a.la, 1.2 * 1.16, 1e-9);
+    const st = v => P.roundState(Object.assign({}, GHOST, { T: 20000, M: 60000, X: 100000, myJ: 200000, myT: 60000, myM: 300000, vlast: v }));
+    const r0 = st(''), r8 = st(8);
+    eq('the round\'s nálet: × 1,16', P.raidNalet(r8.c, P.cloneState(r8.s), { send: 70000 }, true).lost / P.raidNalet(r0.c, P.cloneState(r0.s), { send: 70000 }, true).lost, 1.16, 1e-9);
+    eq('the round\'s týl: × 1,16', P.raidTyl(r8.c, P.cloneState(r8.s), { send: 30000 }, true).lost / P.raidTyl(r0.c, P.cloneState(r0.s), { send: 30000 }, true).lost, 1.16, 1e-9);
+    eq('the round\'s noční: × 1,16', P.raidNocni(r8.c, P.cloneState(r8.s), { send: 200000 }, true).lost / P.raidNocni(r0.c, P.cloneState(r0.s), { send: 200000 }, true).lost, 1.16, 1e-9);
+}
+
 section('generals multiply (help 6.3)');
 eq('Stratég 8 = ×1.40', P.generalMul({ strateg: true }, 8, 1, 2), 1.4, 1e-12);
 eq('help example: Osvoboditel 5 and Stratég 5 = ×1.5', P.generalMul({ strateg: true, osvoboditel: true }, 5, 1, 2), 1.5, 1e-12);
@@ -848,6 +862,11 @@ section('combined: the import from the Bonus tab (his defence at readiness 100)'
     ok('…not ticked: po false', b2.WGPage.fromBonusTab().po === false);
     els['checkbox-protiletecka'] = { checked: true, disabled: true };
     ok('…ticked but disabled (his vláda cannot have it): po false', b2.WGPage.fromBonusTab().po === false);
+    ok('no Vlastenec checkbox on the page: nothing about him imported', !('vlast' in b2.WGPage.fromBonusTab()));
+    els['checkbox-vlastenec'] = { checked: true }; els['input-generaloveLevel'] = { value: '8' };
+    eq('his Vlastenec ticked on the Bonus tab: imported at the general level, 8', b2.WGPage.fromBonusTab().vlast, 8);
+    els['checkbox-vlastenec'].checked = false;
+    eq('…not ticked: 0', b2.WGPage.fromBonusTab().vlast, 0);
 }
 
 section('combined: the round form in a fake page (re-render, "Jak se to počítá")');
