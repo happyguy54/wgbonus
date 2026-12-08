@@ -2808,11 +2808,15 @@ input.plot-x {
 .poznatky .nalet-h { margin: 16px 0 4px 0; font-size: 13px; color: #FF8000; }
 .poznatky .nalet-sizes { width: auto; }
 .poznatky .nalet-plan tr.nalet-best td { background: rgba(255, 128, 0, 0.14); }
+/* send sizes within 1 % of the best net (as good as equal) */
+.poznatky .nalet-plan tr.nalet-near td { background: rgba(255, 128, 0, 0.06); }
 .poznatky .nalet-plan tr.nalet-own td:first-child { color: #8fc9ff; }
 
 /* Poznatky tab: the combined round (týl, noční, nálet) */
 .poznatky h2.round-h { margin-top: 36px; padding-top: 18px; border-top: 1px solid #5a3a1a; }
 .poznatky .round-notes { margin-top: 2px; color: #ddd; }
+/* under the round's verdict: why its blocks come where they do */
+.poznatky .round-explain { margin: 0 0 6px 0; color: #FFDCB8; line-height: 1.5; }
 /* inputs whose placeholder says what empty means ("nepočítám", "neomezeno") */
 .poznatky .plan-grid input.plan-wide { width: 112px; }
 .poznatky .round-notes .round-x { color: #ff6b5b; font-weight: bold; }

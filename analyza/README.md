@@ -15,15 +15,74 @@ a send policy and a length (týl up to 10, noční 20, nálet 14, as the spec;
 the page says when the chosen plan has a block that long; the nálet
 planner's own run, below, is as long as its "Počet útoků" allows). Every
 prefix of every block is a plan. A block's raids depend only on the state it
-starts from and its policy, so each block is run once per start state. In
-node: 166 560 plans in 60-90 ms on the ghost placeholders below, 28 plans in
-1-5 ms when only nálet is possible, and up to ~1.43 million plans in
-~420-510 ms when every policy is possible (a weak target, e.g. the
-placeholders at his +0 to +50 %, or plenty of your mechs and tanks). In
-Windows Chrome the longest task was 60-66 ms on the placeholders, 140-150
-ms with 400 000 mechs, 110-120 ms on the import and 380-445 ms on those
-largest trees. The tests allow 1 s; the page waits 300 ms after the last
-keystroke and does not plan the same inputs twice.
+starts from and its policy, so each block is run once per start state: up to
+~1.4 million plans when every policy is possible (a weak target, e.g. the
+placeholders at his +0 to +50 %, or plenty of your mechs and tanks; ~1.65
+million at most), 195 464 on the ghost placeholders below (army 400 000),
+28 when only nálet is possible. Since the fourth round (8.12) the round is
+planned a second time with the other setting of "Výroba během útoků jde do
+zásoby i pro další typ útoku" (below) whenever the two can differ (two types
+possible, and a winner of two or more types, a paying plan of two or more
+types, or the box unchecked): as many plans again. Two notes plan the round
+once more (third review): a plan with at least 5 % slack beside a tight
+noční, and the round with just enough of a type you are a little short of
+(with a tight noční few noční sizes fit your mechs: ~100-270 thousand plans
+in the random inputs below).
+
+**Time** (ninth round, 8.12; node 22, Windows Chrome 158; the page waits
+while it plans). The whole plan, with the second search, best / median of
+interleaved runs, before this round → now:
+
+| Input | node | Chrome: the page's render | node vm context |
+|---|---|---|---|
+| placeholders, his +0 % (1 399 186 plans × 2) | 950 / 985 → 623 / 660 ms | 889 → 618 ms | 7 278 → 657 ms |
+| large stocks: 1 027 978 mechs, 552 419 tanks, 280 603 jets (1 210 746 × 2) | 871 / 1 027 → 555 / 599 ms | 794 → 555 ms | 6 694 → 591 ms |
+| the recheck's REAL-based input (1 137 092 × 2) | 842 / 889 → 536 / 561 ms | 874 → 562 ms | 5 973 → 553 ms |
+| the recheck's ROUND-based input (909 578 × 2) | 660 / 688 → 447 / 460 ms | 637 → 420 ms | 5 041 → 456 ms |
+| the ghost placeholders (195 464 × 2) | 125 / 132 → 82 / 97 ms | | 1 098 → 106 ms |
+| the user's round (1 774 plans), his nálet form, the default page, the import | 1-2 ms both | 1-9 ms both | |
+
+What made it faster, all without changing a plan: in a vm context (the
+tests' page sandbox, where the recheck measured 6-7 s a render) every global
+(Math, Number, Object, Array) was looked up through node's interceptor; they
+are closure constants now. The search makes no row objects (a bare raid
+fills one shared object with what the turns need; replays still make full
+rows), and keeps a týl's drift, the bases part of his bonus and the nálet
+loss factor at his readiness as computed (exact: the same calls, kept). The extra searches of one plan
+reuse the main search's arrays. The passes over every plan (the bar, the
+nets, the planner's raids, the band) are small functions of their own and
+read every net once: inside planCombined, which V8 often runs unoptimized,
+they took up to 5× longer (in Chrome ~100-150 ms of a ~600 ms plan, now
+~40-60). The extra searches skip the band (only their plan is shown).
+Proof: the old and the new page.js side by side on 1 400 random inputs (700
+with large stocks; 280 of them searched over a million plans) and 17
+named ones (the user's nálet form and round, the slow inputs above, the
+bases), with the budget below off: the whole planCombined result
+(every plan, XP, turn, net and row), the round's HTML and the line above the
+planner identical in all of them, and the whole fake page (#planOut,
+#roundOut, #planRoundNote) in 249 of them and in every user scenario; in
+Chrome the same texts on the default page, the import at readiness 100 and
+68, the user's nálet form (+585 %, dotace od 90 % and vždy, alone, with the
+round's units, "Začít s" 78 000, no prestiž), his round (od 90 %, vždy, army
+600 000) and the four slow inputs above.
+
+The second search takes about as long as the round's own, so it runs only
+when the whole plan stays within K.BUDGET_MS = 1 200 ms (the time so far
+plus that of the round's own search); otherwise one line says it was not searched ("Druhé
+nastavení zaškrtávátka … jsem tentokrát nezkoušel: hledání by stránku
+zdrželo o dalších ~X ms. Plán s ním uvidíte, když zaškrtávátko přepnete.")
+and the checkbox plans that setting. On this laptop it runs (a search of
+the largest trees takes ~300 ms); a slower or loaded machine skips it. The
+page waits 300 ms after the last keystroke and does not plan the same
+inputs twice: typing 100 000 mechs at ~120 ms a key plans the round once
+(the largest tree: 927 → 612 ms), at 400 ms a key once per pause (only the
+last one large); the nálet planner above re-renders on every keystroke
+(planBest 2-20 ms). The tests hold the largest trees to the user's 1.5 s
+a render (measured once more when over it, for a loaded machine; the ninth
+round had allowed 2.5 s, so a render could have slowed to 2.4 s unnoticed)
+and print the time. (A fresh headless Chrome profile on the WSL file
+system blocks ~4 s at the first localStorage access, in
+formula-ui.js at load: a test-setup artifact, not the planner.)
 
 Everything is counted in whole turns, as the round is played, so the
 families table, the run table and the turn limit agree. The bar lambda =
@@ -38,42 +97,461 @@ turn, as the nálet planner does, and then played the winner in whole turns.
 A review found two problems with that:
 - The whole-turn run could go over the turn limit (19 of 156 limits).
 - Fractions of a turn assume that readiness gained beyond the target carries
-  over, but readiness stops at 100. With the target at 100, a týl costs 1
-  turn, not 0.78. The chosen plan then ran 130 turns at net 11 002, while
-  another family netted 24 088.
+  over, but readiness stops at 100. With the target at 100, a týl's re-ready
+  costs 1 turn, not 0.78 (the týl 3 turns, not 2.78). The chosen plan then
+  ran 130 turns at net 11 002, while another family netted 24 088.
 The whole-turn search costs no more time (the same tree).
 
-The nálet planner's own run up to its stop is one more nálet-only plan,
-when his readiness is 100 % at the start (the nálet planner has no
-readiness of his) and you have as many jets as it sends; with a turn limit,
-only its raids that fit. The nálet alone is that run, so both planners show
-the same raids, XP and turns, unless a nálet-only plan of the search pays
-and nets more than a tenth of a turn's worth more at the round's bar. Then
-the page shows the search's plan and says why the two differ: the nálet
-planner chooses in fractions of a turn, without the turn limit, and with a
-bar from nálety alone. When only nálet is possible, the bar is the nálet
-planner's too, also when not even its first raid pays. A second review
-found the first rule (the planner's run always, every other nálet-only plan
-dropped) wrong two ways:
+**The nálet planner's plan in the round** (seventh round, 8.12). Its run
+up to its stop, when you have as many jets as it sends, is part of the
+round in one of two ways:
+- Only nálet possible (no plan of the search has týl or noční): the round
+  is that plan as it is - its raids, its own numbers, its bar and its
+  verdict; with a turn limit, its raids that fit by its own count. There is
+  no type to decide, so nothing can contradict it. Where its whole-turn run
+  falls below its bar (it chooses in fractions of a turn), the round still
+  plays it and says so ("Jde jen nálet – plán náletu výše: … v celých
+  tazích je to pod laťkou plánovače …"), never "Nevyplatí se nic" (the
+  recheck: its 3 raids, 17 175 XP in 12 turns, −852 at its bar of 1 502,
+  read "Nevyplatí se nic" under its "Skončete po 3. útoku"); when it plays
+  no raid, the round says that nothing pays, as it does. With fewer jets
+  than it sends, or a turn limit that none of its raids fits, the round
+  plans the nálet alone with the search (at the planner's bar where its
+  plan applies).
+- With týl or noční possible, in "doplnit" and "nedoplňovat" alike: its
+  sends enter the round only as played by the round's laws (raidTurns),
+  one more nálet-only plan, or the search's own where that has the same
+  raids, XP and turns; with a turn limit, its raids that fit by the round's
+  count. Its own numbers are not in the round, not in the bar and in no
+  comparison.
+
+Why one accounting: planRound advances your readiness, army and prestiž by
+the turns actually played, T = max(2 + re-ready, turns that refill the
+stock for the next send), while it counts cost = max(2 + re-ready, turns
+that rebuild the losses after the bank) as the round's turns; the round's
+raidTurns advances everything by cost. Where a raid is loss-bound and the
+next send smaller (his cap or the minimum falling), T < cost: the
+planner's army shrinks over the round (the user's form at +585 %: 210 000
+→ 194 572 by raid 10, ~210 000 by the round's laws), its readiness recovers
+less and its prestiž grows less: in the turns the round plays to rebuild
+the losses, your readiness keeps recovering and your prestiž grows by the
+jets made, so by the round's laws the same raids give less XP. The user's
+form 130 696 XP vs 129 634 in 84 turns, the user's round at an army of
+600 000 45 191 XP in 28 turns vs 44 854 in 29, the recheck's 3 raids
+17 175 in 12 vs 17 163 in 11 (on ghost and the default page they agree
+exactly); the REAL-based timing input 55 263 XP in 23 turns vs 54 945 in
+22, the recheck's laťka-90 % input 97 587 vs 92 560 in 64 turns. Measured
+on 1 979 random inputs (tenth round, 8.12): by the round's laws less XP in
+1 085, more in 52 (among them 6 of the 7 inputs where the planner plays
+more turns than it counts: it waits for the jets of a bigger send, with
+the economic general), fewer turns in 210, more in 8; the XP within 1 % in
+two thirds (median 0.2 %), with fewer than 10 raids within 2 % in 9 of 10
+(at most 10 %), with 10 or more raids a median of 2.9 %, over 10 % in a
+tenth, at most 28.7 % and 11 turns; around the user's round (360 inputs)
+at most 2.1 % and a turn. Both laws stay: the planner's timeline
+is the faithful one for re-ready-only play, the round's is its documented
+simplification. Every finding of the sixth round's recheck came from
+mixing the two inside the round: the planner's own net deciding between a
+nálet alone and týl or noční, its own XP per turn setting the round's bar
+(90 % of 1 525 where by the round's laws those raids gave 1 446, so the
+planner's 10 nálety won over noční + nálet; at laťka 95 % nothing paid),
+and "nedoplňovat" skipping the type check (the user's round at an army of
+600 000 read "Nejvíc vynesou samotné nálety – plán náletu výše … zisk
+8 019 … vynesou méně" where by the round's laws those raids net 6 355 and
+týl + nálet 7 432).
+
+The pick is one function: the highest net, within a tenth of a turn's worth
+the fewest turns; when nothing pays, the most XP per turn of the plans with
+at least 3 raids. It runs over all plans. The nálet alone - and the
+winner, when a nálet alone wins and something pays - is then the planner's
+raids by the round's laws when (a) they net within 1.5 turns' worth
+(`PIN_TOL`) of the best nálet alone (whole turns move two plans' totals
+that far: the fifth round, below), paying where that pays (this round's
+fuzz: 3 raids at −52 stood for 3× nálet at +1 536 and the page read
+"Nevyplatí se nic"), and (b) the same pick over the týl/noční
+plans plus those raids gives the same type (a nálet alone, or a plan with
+týl or noční) as the pick over all plans, so they never decide the type;
+they are it at once when the pick over all plans chooses them. Otherwise
+it is the pick's own best nálet alone. This replaces the sixth round's
+double pick (the planner's own run pinned, flips, the "conv" cause).
+
+The texts:
+- the planner's raids shown and a turn or 1 % XP apart from its own
+  numbers, with what moves them (tenth round; it said "před dalším útokem
+  počká, až se vyrobí ztracené stíhačky" above fewer turns, and nothing
+  where the same turns gave 5 % less XP): "Útoky plánu náletu výše kolo
+  počítá se svými tahy: mezi útoky odehraje i tahy náhrady ztrát, které
+  plánovač jen připočte. V nich se vaše připravenost dál obnovuje a vaše
+  prestiž roste o vyrobené stíhačky, takže útoky dají méně XP: podle kola
+  ~44 854 XP za 29 tahů, podle plánovače náletu výše ~45 191 XP za 28
+  tahů" (where the planner waits for the jets of a bigger send: "nečeká
+  mezi útoky na stíhačky pro větší další útok jako plánovač … Vaše
+  připravenost i prestiž tak podle kola mezi útoky rostou méně, takže útoky
+  dají víc XP"); the verdict and the families table label them "útoky plánu
+  náletu výše";
+- not shown, why, quoting only rows of the families table or naming the
+  plan: more than 1.5 turns' worth below by the round's laws (both nets,
+  and what the planner was told or does not know: its start, its "Počet
+  útoků", "nedoplňovat", the turn limit, its bar from nálety alone, or else
+  its choice in fractions of a turn); not paying at the round's bar where
+  the best nálet alone does ("… laťku kola nedají, nejlepší samotné nálety
+  ano"); the type ("…; s nimi místo nejlepších
+  samotných náletů by vyhrál plán s týlem či nočním, týl + nálet (zisk
+  8 294). Nejlepší samotné nálety, 9× nálet (…), dají zisk 8 554 a vyhrají
+  i nad ním: samotné nálety tu proto jsou ty", or the other way round, "…
+  o druhu útoků rozhodují všechny plány kola"); nothing paying; or that they
+  cannot be played (more jets than you have, the turn limit by the round's
+  count, a raid not possible by its laws);
+- a winner that wins only on the fewer-turns rule says so, never "Nejvíc
+  vynesou" or "vynesou méně" beside a row netting more: "Vyhrávají samotné
+  nálety: 5× nálet (jeho strop, …) … Týl + nálet dá o 70 XP víc nad laťkou,
+  ale za 28 tahů místo 19: do desetiny tahu stejně, vyhrává méně tahů
+  (níže)" (the recheck: "Kombinace s týlem nebo nočním vynesou méně" above
+  týl + nálet at 6 585); "Vrchol je plochý" says it the same way ("Jeden z
+  nich dá víc než vítěz, ale za víc tahů …");
+- the other bank setting's line is skipped when it and the shown plan are
+  both a nálet alone (the setting only moves production between attack
+  types; the recheck saw the same raids under two accountings, "9× nálet …
+  ~47 297 XP za 31 tahů" against "~47 700 XP za 32 tahů") or send the same,
+  and it quotes the other plan by the round's laws.
+
+Checked on an instrumented copy: 2 340 random inputs around the bases
+(1 515 "doplnit", 825 "nedoplňovat"; a first run drew only 1 549
+distinct inputs in 3 000, the recheck's random generator losing precision)
+and the 360-input grid around the user's round (his +520 … +650 %, his
+8 000-12 500 jets, armies 210 000 / 450 000 / 600 000, both dotace, his
+readiness 88 / 100 %, both modes), each page rendered and checked: the
+verdict's words against the families table ("Nejvíc vynesou", "vynesou
+méně", "Vyhrávají … vyhrává méně tahů"), every net quoted, the line above
+the planner against the round, the winner's type against the pick over
+all plans, the planner's raids shown only under (a) and (b) and never its
+own numbers with týl or noční possible, the "same raids" line exactly where
+it applies, Czech plurals, real minus signs, no "−0". Random: 1 315 rounds
+with týl or noční possible - the winner a týl or noční plan in 869, the
+planner's raids by the round's laws in 287, the round's own nálet alone in
+159; the nálet row the planner's raids in 612 (37 of them cut to the turn
+limit by the round's count), the round's own in 469 (the planner's raids
+more than 1.5 turns' worth below 185, below the bar where the best nálet
+alone pays 45, the type 30, nothing paying 29, more jets than you have
+167, 0 raids at its own bar 12, none of them within the turn limit 1),
+none in 234 (no nálet with your jets 233, none within the turn limit 1);
+569 only-nálet rounds that are the planner's plan (51 of them below its
+bar in whole turns, 39 cut to the turn limit, 7 with no raid); 456 with
+only nálet and the planner's plan not playable (more jets than you have
+372) or no XP. The "same raids" line in
+180. Grid: 180 only-nálet (the planner's plan), 180 with týl or noční -
+týl or noční 96, the planner's raids 70, the round's own nálet alone 14
+(each: those raids would lose to týl + nálet, the round's best nálet alone
+beats it); the line in 64. Contradictions: none (the same checks on the
+tree before found, in 1 560 of these inputs, 14 "Nejvíc vynes…" beside
+a row netting more, 10 "vynesou méně" beside a týl/noční row netting more
+and 21 "Nevyplatí se nic" with only nálet under the planner's raids).
+
+**Tenth round** (8.12, two rechecks of the seventh and ninth; the design
+above unchanged, no law of either engine changed):
+- The verdict says "Vyhrává" (or "Vyhrávají samotné nálety") whenever a
+  plan shown nets more than the winner (it wins on fewer turns): a row of
+  the families table, or now a plan of the "Vrchol je plochý" band, named
+  by what differs ("Stejné pořadí, jen 13× noční místo 11×, dá o 89 XP víc
+  nad laťkou, ale za 214 tahů místo 196: do desetiny tahu stejně, vyhrává
+  méně tahů") or by its blocks; never "vynesou méně" while a týl or noční
+  plan of the band nets more. (The user's round with his 8 000 jets and an
+  army of 450 000 read "Nejvíc vynese" above "Dá víc než vítěz".)
+- Why the nálet row is not the planner's raids: the rule that fails, also
+  when nothing pays ("o 9 648 XP (5,8 tahu při laťce) víc", where it said
+  "laťku kola nedají ani ony"); "nothing pays" only where the nálet alone is
+  the winner, the plan with the most XP per turn. The 1.5 turns are measured
+  from the best nálet alone; where the row (the fewest turns within a tenth
+  of a turn's worth of it) is less than 1.5 turns' worth above the raids,
+  the text says so. The round's own count of the same raids is a cause
+  whenever it nets them less, first when it alone explains it (by the
+  planner's own numbers they would stand): "Hlavně proto, že kolo mezi
+  útoky odehraje i tahy náhrady ztrát, které plánovač jen připočte, a podle
+  kola tak tytéž útoky dají o 17 % méně XP. Plánovač náletu výše navíc má
+  laťku 626 ze samotných náletů." (it named only the bar and fractions).
+- Fewer jets than the planner sends: the line above the planner says
+  whether the round plays the nálet alone with yours, nálety only after
+  other raids ("samotné nálety s nimi nejdou, kolo níže hraje nálety až po
+  jiných útocích"; it said "nálet tak nejde" above 12 nálety after 8 týls)
+  or none, and names a týl or noční winner that pays, as without the
+  shortfall; the round says when a nálet first goes ("Nálet jde až po 7
+  týlech: na jeho začátku potřebuje 63 300 stíhaček, po nich 43 700; máte
+  44 284").
+- The nálet planner's end against its whole-turn table: where the table's
+  next raid gives more than the bar (the end is chosen on the average of
+  whole turns), the verdict says so ("další útok by v celých tazích dal
+  ~1 352 XP za tah, víc než laťka (…); plán ale konec vybírá v průměru
+  celých tahů (ve zlomcích tahu) a v něm by dal méně"; it said "další útok
+  by dal méně než laťku" above its row 10 at 1 352 against 1 161), and the
+  round's "můžete pokračovat" adds why the planner stops anyway (its bar,
+  its count, the average of whole turns).
+- With a turn limit the line above the planner quotes "prvních 9 útoků
+  tohoto plánu náletu (do 44 tahů)", not "tento plán náletu"; "jeho
+  prvních 7 útoků dá" (it said "dají"); differences quoted are those of the
+  rounded numbers shown (15 075 − 14 846 = 229, it said 228; rates and
+  totals in the verdict too); the tight-stock note never asks for more
+  than you have ("potřebuje 14 257 z vašich 14 257 … Stačí přesně", it said
+  14 300 and "o 0,0 % víc").
+- Blocks labelled by what they send: a size held from the block's first
+  raid and cut to his cap (nálet) or his loss caps (noční) in every raid is
+  "jeho strop" / "strop jeho ztrát", in some "1,2× jeho síly, nejvýš jeho
+  strop" (the REAL-based timing input: "7× noční (strop jeho ztrát, …)",
+  it said 1,5× while sending 1,28× down to 1,22×); every raid at the
+  minimum, "minimum 1,2× jeho síly" for any size (also a multiple below
+  the margin).
+Checked on an instrumented copy, the same 2 340 random inputs and the
+360-input grid as the seventh round, the tree before → now: "Nejvíc
+vynes…" beside a band plan netting more 184 → 0; "nothing pays" as the
+reason under a týl/noční winner 17 → 0; with fewer jets "nálet tak nejde"
+above nálety 104 → 0, no word of a paying týl/noční winner 304 → 0,
+"počítám s vašimi stíhačkami" where the nálet alone was impossible 136 →
+0; the planner's "další útok by dal méně než laťku" above a table row at
+or over its bar 225 → 0 and "můžete pokračovat" under the planner's raids
+without why it stops 113 → 0 (the planner's text rendered on every third
+random input and the whole grid: 1 140 pages); the round's own count
+unnamed where it costs the raids net 82 → 0; "tento plán náletu" for its
+first raids 32 → 0; "prvních N útoků dají" 6 → 0; differences 1 off the
+numbers shown 186 → 0; "o 0,0 % víc" 14 → 0; labels that hide a cut to
+his cap or loss caps in 1 128 blocks → 0 (per input unless said
+otherwise). The tests time the largest trees against the user's 1.5 s
+again (the ninth round had allowed 2.5 s).
+
+History of the rule. The nálet planner's own run up to its stop was one
+more nálet-only plan, and the nálet alone was that run (its own numbers)
+unless a nálet-only plan of the search paid by more than a tenth of a
+turn's worth and netted more than 1.5 turns' worth more at the round's bar
+(a tenth of a turn until the fifth round, below), compared with the same
+sends replayed by the round's laws. (A third review: its own numbers had
+been compared with the search's. With no Stratég and 120 000 jets of yours
+on the default page that kept the planner's 10 raids at net 34 776,
+although the same sends net 30 013 by the round's laws and the search had
+32 645; in 166 of 10 933 inputs the page showed the planner's own sends as
+a second plan with other numbers.) With "nedoplňovat" the nálet alone was
+always the planner's run. When the two differed, the page said by how much
+and why: the planner's own start ("Začít s"), its "Počet útoků", the turn
+limit, its bar from nálety alone, its accounting (third review), or
+otherwise its choice in fractions of a turn. When the planner stopped at 0
+raids in fractions of a turn and the round's whole turns just paid, the
+page said that too (since the seventh round only with týl or noční
+possible: with only nálet the round is the planner's plan). When only nálet
+is possible, the bar is the nálet planner's, also when not even its first
+raid pays. A second review found the first rule (the planner's run always,
+every other nálet-only plan dropped) wrong two ways:
 - With your tanks but no mechs at +161.8 %, the round was 8× nálet at 1.4×
   plus 1× týl (56 694 XP in 43 turns, net 6 931), while the same nálety
-  alone net 7 314: the týl earned less than the bar. It now picks 9× nálet
-  at 1.7× (65 303 XP in 50 turns, net 7 439).
+  alone net 7 314: the týl earned less than the bar. It then picked 9×
+  nálet at 1.7× (65 303 XP in 50 turns, net 7 439). (Since the seventh
+  round, with the bar from the round's own plans: 4× nálet with all your
+  jets, 45 410 XP in 19 turns, net 9 082, 1.5 turns' worth above the
+  planner's raids by the round's laws.)
 - The planner's run lost to a whole-turn nálet-only plan by more than a
   tenth of a turn in 1 393 of 2 103 random only-nálet inputs, and 31 of
   them said "nothing pays". At his +161.8 %, target 100 and laťka 95 %
   the planner's 4 raids net −391 at its own bar; 2× nálet at 1.4× nets
   +564. With his ghost units and target 100 the planner's 9 raids net
-  15 251, 8 raids 16 123.
-When no nálet-only plan pays at the round's bar (týl and noční set it), the
-nálet alone stays the planner's run, for the comparison.
+  15 251, 8 raids 16 123. (Since the seventh round only nálet is the
+  planner's plan as it is: its verdict, and the whole-turn numbers said.)
+
+Fifth round (8.12): a tenth of a turn was too fine. Whole turns move two
+plans' totals apart by a turn or so (each raid's re-ready rounds up and its
+excess carries over; the planner's own help says "o tah dva"), and the
+round overrode the planner on 0.2-1.0 turn's worth in 30 of 50 inputs near
+the page's defaults (39 of 50 on our grid: your +119 to +123 %, his +440 to
++490 %, both dotace), on the default page by 1 314 XP (1.0 turn) for 1.2×
+against the planner's 1.21×. The planner's run now stands for the nálet
+alone while, by the round's laws, it pays and nets within 1.5 turns' worth
+of the best nálet-only plan of the search (`PIN_TOL`); on that grid the two
+planners agreed in all 53 inputs where the planner's sends fit (since the
+seventh round those are only-nálet rounds: the round is the planner's
+plan). Pinning must not decide whether the nálet alone or a plan with týl
+or noční wins. In the sixth round (below; replaced by the seventh, above)
+the winner was picked twice with one and the
+same rule (the highest net, within a tenth of a turn's worth the fewest
+turns; when nothing pays, the most XP per turn, of the plans with at least
+3 raids): once with the planner's run standing for the nálet alone, once by
+the round's own accounting, where every plan of the search competes and
+the planner's sends are among them by the round's laws. When the two
+winners differ in type (a nálet alone against a plan with týl or noční),
+the round's accounting decides and the planner's run is not used (the
+flip), and the round says why: the planner's own net, the same raids' net
+by the round's laws, and the týl or noční plan between them. The plan
+shown is the winner of one of these two picks, so the decision and the
+plan cannot drift apart. When the search's best nálet alone is the
+planner's own sends, the planner's plan stays wherever the two picks agree
+in type; where they do not, the round shows those same raids by its own
+numbers and marks them "útoky plánu náletu výše". With "nedoplňovat" the
+planner's run is the nálet alone as before (the search only refills, so
+the round's accounting has no such plan). (A one-turn tolerance without
+such a rule let a noční + nálet plan win at 10 861 in 1 of 150 random
+inputs where a nálet-only plan of the search netted 12 199; on the user's
+round with an army of 600 000 the planner's 8 raids net 8 019 by its own
+numbers, 6 355 by the round's laws, and the round stays 11× nálet, 2× týl
+at 7 432.) Now the planner's: the import's
+9× at 1.37× (8× at 1.4× nets 7 191 against its 6 002, 1.0 turn's worth)
+and the economic general from raid 4 (10 raids at 1.23×; the round's 8× at
+1.2× nets 10 881 against 9 516). Still overridden, and said so in the line
+above the planner too: with no Stratég and 120 000 jets of yours the round
+plays 14× nálet, 32 630 against 30 000 by the round's laws (2.7 turns'
+worth; the planner has its "Počet útoků" 10 and its own accounting).
+Since the seventh round these are only-nálet rounds, and the round is the
+planner's plan.
+
+Sixth round (8.12, the recheck of the fifth; its double pick and texts are
+replaced by the seventh round, above): the fifth decided the flip by
+comparing nets within a tenth of a turn's worth, not by the pick itself.
+That fired where the pick did not need it: on the user's round at his
++610 %, his 8 000 jets and an army of 450 000 the search's best nálet alone
+was the planner's own 8 sends and both picks a nálet alone, and the page
+said "Samotné nálety tu proto jsou 8× nálet …, o 0 XP (0,0 tahu při laťce)
+víc"; in the recheck's 1 554 random inputs it un-pinned the planner in 38
+cases, all quoting less than the rule's 1.5 turns, 11 with the same type of
+winner when pinned. And it missed ties that the fewer-turns rule decided: a
+ROUND-based input where the planner's 10× nálet at 1.55× (20 230 by its own
+numbers, 17 768 by the round's laws, the best nálet alone of the search
+19 347) won although noční + nálet (20 196) beats every nálet-only plan by
+the round's laws, and a REAL-based one where the planner's 12× at 1.6×
+(30 942, 64 turns) won on fewer turns over týl + nálet (31 027, 85 turns)
+while the same raids net 28 316 by the round's laws and are the search's
+best nálet alone. Both now play the round's winner (13× nálet, 1× noční;
+14× nálet, 3× týl), and the second shows its nálet alone as "tytéž útoky
+jako plán náletu výše, … podle zákonů kola". On the user's round with an
+army of 600 000 the reason given was "proto … o 595 XP (0,4 tahu při laťce)
+víc"; now "Plán náletu výše (8× nálet, 1,2× jeho síly) dá podle čísel
+plánovače v celých tazích ~45 191 XP za 28 tahů, při laťce 1 328 zisk
+8 019, víc než týl + nálet (zisk 7 432): podle těchto čísel by vyhrály
+samotné nálety. Podle zákonů kola ale tytéž útoky dají ~44 854 XP za 29
+tahů, zisk 6 355, a týl + nálet vynese víc než jakékoli samotné nálety
+(nejlepší z nich zisk 6 949). O tom, jestli vyhrají samotné nálety, nebo
+plán s týlem či nočním, rozhodují zákony kola." The other way round (with
+the planner's own numbers a týl or noční plan would win, by the round's
+laws a nálet alone) it says "… méně než týl + nálet …: podle těchto čísel by
+vyhrál plán s týlem či nočním. Podle zákonů kola ale …", near-ties as "do
+desetiny tahu stejně jako … a za méně tahů". The other un-pins keep "o …
+XP (… tahu při laťce) víc" for more than 1.5 turns' worth; when the
+planner's raids do not pay by the round's laws while another nálet-only
+plan does, the page says that ("Podle zákonů kola tytéž útoky laťku
+nedají …"), not by how much (that could print 0,0 turns). When the planner
+plays more than 14 nálety, its sends by the round's laws join the round's
+accounting as one more plan (the search's blocks stop at 14). Checked on an
+instrumented copy (`_nopin`: the round's accounting alone; `_forcepin`:
+pinned whatever the type): 1 760 random inputs (1 268 with the planner's
+run in the round, 183 with "nedoplňovat", which stays the planner's run and
+is not counted) and the 180-input grid around the user's round (his +520 …
++650 %, his 8 000-12 500 jets, armies 210 000 / 450 000 / 600 000, both
+dotace, his readiness 88 / 100 %). The winner's type equalled the round's
+accounting's in all 1 669 inputs counted; the fifth round's rule broke it
+in 20 (17 random, 3 on the grid: at his +520 %, 12 500 jets, army 450 000
+it showed 7× nálet, 1× týl where nálety alone win by the round's laws; at
+his +610 %, 8 000 jets, army 600 000 the planner's 9 nálety where 14× nálet,
+4× týl wins). Flips: 66 (58 to a nálet alone, 8 of them the planner's own
+raids; 8 to a týl or noční plan), each one where pinning really gives the
+other type; the fifth round's rule fired 66 times, 64 quoting less than 1.5
+turns, 12 "0,0", 19 with the same type when pinned. Every un-pin text names
+its cause (66 flips, 103 by more than 1.5 turns' worth, all quoting 1.5-10.2
+turns, 27 not paying), none says "o 0 XP" or "0,0 tahu". Around the user's
+round the planners now differ in 9 of 180 inputs (12 before), all flips.
+
+When the round's best plan uses týl or noční (or you have fewer jets than
+the nálet planner sends), a line right above the nálet planner's verdict
+says so, with the round's bar, both rounds' XP and turns and both nets at
+that bar: "Celé kolo níže vynese víc celkem i nad laťkou kola (…): …,
+~105 482 XP za 80 tahů, zisk 12 899; tento plán náletu dá ~56 541 XP za 44
+tahů, zisk 5 621" ("při ní se nevyplatí" when the planner's plan does not
+pay there). (A third review: the planner said "Nejvíc vynese" for a plan
+the round marked "nevyplatí se" at another bar; the recheck of 8.12: the
+line said "vynese víc" next to a lower XP per turn and no totals, in 35 of
+325 cases.) The planner's raids are quoted as the round counts them,
+"podle zákonů kola" when that differs from the planner's own numbers
+(fifth round: with an army of 600 000 on the user's round it said "vynese
+víc … zisk 7 432; tento plán náletu dá … zisk 8 019", now "… podle zákonů
+kola ~44 854 XP za 29 tahů, zisk 6 355"). Seventh round: whenever the
+round plays other nálety than the planner's, "Kolo níže hraje samotné
+nálety jinak" (by how much when it is more than a tenth of a turn's worth;
+the recheck found the two planners recommending different raids with no
+line); a týl or noční plan winning within a tenth of a turn's worth on
+fewer turns, "… : do desetiny tahu stejně, vyhrává méně tahů"; nothing
+paying at the round's bar (laťka from 100 %), "Při laťce kola … se
+nevyplatí nic, ani tento plán náletu …"; with only nálet possible, or the
+round playing the planner's raids, no line. When no nálet is possible it
+says "nálet tak nejde (viz kolo níže)", not "kolo níže počítá s vašimi".
+It sits outside #planOut, so the planner's output itself is unchanged.
 
 The page also shows the best plan of each family of types (nálet; týl +
 nálet; noční; týl + noční; noční + nálet; all three; týl), or why it is
 impossible, with the numbers needed: what a type needs at his start and
 after only the other types of that family (the search records the least
 send of each type per set of types played before it), or the turn limit. A
-family whose net is 0 or less is marked "nevyplatí se". Below the verdict:
+family whose net is 0 or less is marked "nevyplatí se". Right under the
+verdict (fourth round, 8.12; the user found "14× nálet, then 7× týl, then
+10× noční" unnatural and expected týl first), 2-4 sentences say why the
+blocks come where they do (with the best noční below them, up to 6):
+- a týl or noční not possible at his start: after how many raids of the plan
+  it first is, what it needs at his start and there, and your stock ("Týl
+  jde až po 11 náletech: na jeho začátku potřebuje 65 000 tanků, po nich
+  51 500; máte 52 000"), and when the plan plays it later, what it needs
+  there;
+- raids at the end of a block that give less than the bar per turn: why the
+  plan still plays them - the next block possible only after one of them
+  ("teprve po 11. útoku stačí vašich 52 000 tanků na týl"), his defence
+  lower for the later blocks (his bases and spokojenost after nálety, his
+  readiness after týls), and production banked for later rebuilds, in
+  turns. Fifth round: the raids named are the trailing ones that together
+  give the least XP − bar × turns (on the user's round with an army of
+  600 000 "útoky 7.–11.", which give ~1 235 XP per turn at the bar 1 328; it
+  named only the 11th, with the defence and the bank as the reasons);
+- a týl after nálety: from which nálet it is possible, and what playing it
+  there gives (next paragraph).
+Types mixed before a block are counted per type ("Noční jde až po 3
+náletech a 1 týlu", not "po 4 útocích"). Under a nálet-only winner the same
+is said for the best plan with týl or noční that pays; since the fifth
+round, when none pays, for the closest one ("Nejblíž laťce je týl + nálet
+(zisk −4 550)", only when its blocks first go). And under any winner
+without noční (fifth round), for the best plan with noční: when its noční
+first goes and what a noční costs in your readiness - the user's question,
+why not týl and then noční. With an army of 600 000 on the user's round,
+under 11× nálet, 2× týl: "Noční jde až po 14 náletech a 6 týlech (kombinace
+všech tří typů, zisk 5 713): … Plán ho hraje až po 21. útoku, kdy stačí
+253 300. Jeden noční s 253 300 mechy (42 % armády) vám pak ubere 19 bodů
+připravenosti (z 100 na 81 %): dopřipravení 8 tahů." The note on a block at
+its cap (K.MAX) stays; after a týl split the nálety before and after the
+týl still add up to the search's block, so for a nálet block at its 14 it
+says "Nálet: před týlem a po něm je celkem 14 náletů, nejvíc, co zkouším;
+víc náletů by mohlo dát víc." (The fourth round named the block of 14 as
+if it were still one; the fifth dropped the note, so a split plan of 10 +
+4 nálety said nothing about the cap: the recheck of the fifth.)
+
+Týl as soon as it is possible (fourth round): after the search, when the
+winner has a nálet block before its týl block, every split of that nálet
+block around the týl (k nálety, the týl block, the other nálety, the later
+blocks) is played in whole turns, and the best replaces the winner only if
+it nets more than a tenth of a turn's worth more; the explanation always
+says from which nálet a týl is possible and what the earlier týl would give.
+On a grid of 180 inputs (fourth round, before the drop was raised with the
+army: the user's round and ghost-like targets at his +161.8 to +585 %,
+armies 210 000-400 000, 30 000-70 000 tanks, 150 000 or 260 000 mechs) 174
+have a plan, 74 of them a nálet block before a týl block;
+a split was adopted in 4 (5 %), gaining 1.9-4.4 turns' worth of the bar
+(median 2.8). In 64 of the 74 the týl was possible from his start, in 10
+after 2 or 4 nálety. Example: his 14 500 tanks, 120 000 mechs, 200 000
+soldiers at +465 %, your army 400 000, 30 000 tanks and 150 000 mechs: 2×
+nálet, 4× týl, 8× nálet, 11× noční, 244 477 XP in 156 turns, 5 801 XP more
+than with the týl after all 10 nálety.
+
+Production bank switch (fourth round): the round form's checkbox
+"Výroba během útoků jde do zásoby i pro další typ útoku" (checked by
+default, as before; saved like the other fields). Unchecked, each attack
+type keeps its own bank, in the search and in the replay: production
+banked in one type's raids no longer shortens another type's rebuild.
+(Fifth round: the bank emptied at every change, so after a týl split the
+second nálet block lost what the first had banked, 0.57 turn on A2 T4 A8
+N11 of the split example below.) When the other setting would plan another round, one line gives
+that round with its XP, turns and XP per turn. On the placeholders (army
+400 000) the unchecked box plans 5× týl with every tank, 9× nálet at 1.4×,
+16× noční at his loss caps, 255 888 XP in 152 turns (1 683 per turn, bar
+1 380), against 245 530 XP in 140 turns (1 754 per turn, bar 1 497) with the
+bank. On the user's round both settings plan the nálet planner's 5× nálet.
+
+Below the verdict and its explanation:
 - how flat the top is: the other plans within 2 % of the best net (at
   least a tenth of a turn's worth), with their turns, XP and (same order)
   raids per type. A 1 % change of one input can move the counts by several
@@ -82,35 +560,75 @@ family whose net is 0 or less is marked "nevyplatí se". Below the verdict:
   after each block from a new spy report;
 - what the next raids of the last block would give (when you have no other
   target, they can be worth it: the bar is this target's own best rate, so
-  on a weak target the plan is a short burst);
+  on a weak target the plan is a short burst): the next raid (and when it
+  beats the bar by less than a tenth of a turn, that it only ties it), the
+  next raids while they give at least the cutoff % of the bar, and all to
+  the block's end (a third review: only the average over all of them was
+  shown, 1 301 XP per turn on #163 over 17 raids, hiding five at ~1 940);
 - a block whose least send (margin × his strength) is within 3 % of your
-  stock, with the slack;
+  stock, with the slack; 5 % when more blocks follow (they count on it). A
+  tight noční at his readiness outside the 68-70 % it was fitted at also
+  says that the readiness link was never measured, and shows the best plan
+  with at least 5 % slack (planned again with 5 % fewer mechs). On the
+  import below: the noční at his 84 % with 1.3 % slack; 1× nálet, 3× týl,
+  11× noční has 11.1 % for 1.7 % less net;
+- a type you are short of by at most 5 % of your stock: the round with just
+  enough of it (planned again), when it nets more at this round's bar by
+  more than a tenth of a turn's worth and 2 % (with no plan at all: when it
+  pays at its own bar), with both nets. (The recheck of 8.12: it fired on
+  total XP × 1.1 and promoted rounds 60 turns longer at a lower XP per turn
+  for 0.8 turn's worth more net.) Your stocks are fixed in the plan; what
+  the round produces only rebuilds losses. Ghost's real units with 75 000
+  of your jets (76 200 needed): no plan; with 76 200 the round is 9× nálet,
+  101 929 XP in 63 turns, net 19 267 at its bar of 1 312. (The third
+  round's example, #152 of 3.12 with 29 000 tanks, no longer applies: with
+  every unit at 1 its týl + noční round does not pay more.);
+- with týls or nálety before the first noční: that their count depends on
+  the noční estimates (Limits), that only the first noční measures them,
+  and the earliest raid after which one is possible;
+- without a turn limit, a round longer than 63 turns: that it counts on
+  playing it all with him not recovering, and what the first 60 turns give;
 - that týl and noční rest on his tactical defence (the Bonus tab caveat
-  below).
+  below), and that "Bez útočného generála od útoku č." counts nálety only.
 
 The laws come from the fits in this session's scratch work (týl, noční,
 nálet-cross), their skeptic re-checks, and a reference simulator. With the
-army held fixed, as the simulator holds it, page.js reproduces its raids to
-1e-15. The page lets the army grow, as the nálet planner does (Turns below).
-On the simulator's three ghost plans this moves the round's XP by 0.1-0.3 %;
-the total turns are the same.
+army held fixed and a mech at the simulator's 1/3 of a jet, page.js
+reproduces the simulator's three ghost plans to 1e-15, except where a held
+noční multiple asks for more than his loss caps: the page stops it there
+(second review), the simulator does not. On the 1.5× plan that is −0.7 % XP
+and 1 turn fewer. The page lets the army grow, as the nálet planner does:
++0.18 % and +0.06 % on the other two plans, −0.5 % and 2 turns fewer on the
+1.5× plan. With a mech weighing 0.5 (third round) the same plans took 16-20
+turns more and 1.7-3.2 % less XP than in the simulator; since every unit
+weighs 1 (fourth round, Turns below) the simulator's 1/3 no longer applies.
 
 **Strength.** His multiplier at readiness 100 is H100 = 1 + his tactical
 defence (the calculator reads it at readiness 100), decayed by his bases and
-spokojenost exactly as in the nálet planner; his strength is H100 × his
-readiness ÷ 100 (help 6.2.4). Yours is (1 + bonus) × general × Robokracie
-1.2, and Robokracie counts for noční and nálet only, not for týl. The Bonus
-tab's tactical defence includes its own Připravenost field. "Načíst cíl z
-karty Bonus" therefore divides it by that readiness and copies the readiness
-into the round form (a review: with his real readiness on both tabs it was
-counted twice, ×0.68² at 68 %). The reference simulator's spec reads his
-defence at his start readiness instead (H100 = H0 × 100 ÷ rH0); with the
-Bonus tab at 100, as by default, the two agree.
+spokojenost exactly as in the nálet planner; at his readiness it is H100 ×
+readiness ÷ 100 (help 6.2.4; the page calls it "násobek jeho obrany"). His
+strength, in your units, is his units × that ÷ yours: "1.2× his strength" is
+the send. Yours is (1 + bonus) × general × Robokracie 1.2, and Robokracie
+counts for noční and nálet only, not for týl (help 5.3; the page tags both
+as help, since no fit tested them). The Bonus tab's tactical defence
+includes its own Připravenost field. "Načíst cíl z karty Bonus" therefore
+divides it by that readiness and copies the readiness into "Jeho
+připravenost", now in the nálet form, which both planners read (a review:
+with his real readiness on both tabs it was counted twice, ×0.68² at 68 %;
+a third review: after that fix the nálet planner, which had no readiness of
+his, planned him at 100 %, 1.47× too strong at 68 %). A readiness saved
+with the round form before the move goes into the nálet form once, and the
+message by the import button says so (the recheck of 8.12: it was dropped,
+while the saved defence stayed divided by it). The nálet planner
+plays him by the round's laws: his bonus × readiness ÷ 100, your jets lost
+× (readiness ÷ 100)^0.9; at 100 % it is exactly as before. The reference
+simulator's spec reads his defence at his start readiness instead (H100 =
+H0 × 100 ÷ rH0); with the Bonus tab at 100, as by default, the two agree.
 
 **Týl (tanks against tanks).** k = the týl's number in the round.
-- Win when rho = tanks sent × yours ÷ (his tanks × his strength) ≥ 1.
-  *Weakened:* #152 failed at 0.76 and 0.98 and won from 1.22; 2 failures on
-  1 target. The planner sends 1.2× (recomputed every raid, at least 200) or
+- Win when rho = tanks sent × yours ÷ (his tanks × his multiplier) ≥ 1.
+  *Weakened:* #152 failed at 0.77 and 0.98 and won from 1.24 by the page's
+  law (the simulator: 0.76, 0.98, 1.22); 2 failures on 1 target. The planner sends 1.2× (recomputed every raid, at least 200) or
   every tank.
 - You lose 8.0 % of the tanks sent. *Confirmed:* s 0.0799-0.0800 in 6
   survivor runs; 34 ratios median 0.9199, sd 0.0053. It does not depend on
@@ -150,19 +668,31 @@ multiple above his caps lost mechs for no more kills. Both are fixed: the
 placeholders' best round now nets 46 619 instead of 40 766 at about the
 same bar, and at one bar more of your mechs plan about as well or better.
 With his +300 %, 10 000 tanks, 100 000 mechs and 300 000 soldiers the net
-went 31 089 → 31 775 → 29 222 → 29 444 for 105k → 150k mechs, now 32 340 →
-34 716 → 35 082 → 35 338. On the placeholders 90k → 155k mechs now give
-44 302 → 49 905 (130k) → 49 626 (150k); a stock-sized send ("all you have
-until his caps fall below it") is still a plan only for that stock.
-- His losses: soldiers min(8 % X, 10k), tanks min(12 % T, 3k), jets
-  min(12 % J, 4k), bases 6 % (Opevněné vojenské základny) or 12 %, mechs 4 %.
+went 31 089 → 31 775 → 29 222 → 29 444 for 105k → 150k mechs, then 32 340 →
+34 716 → 35 082 → 35 338 (mech weight 1/3, bar 1 869). With the mech weight
+0.5 (Turns below), at the bar of 120k mechs (1 494): 32 447 → 35 567 →
+35 325 → 35 325 (115k: 36 151). On the placeholders, at their bar (1 328),
+90k → 130k → 150k mechs give 41 938 → 49 371 → 48 750. With every unit at 1
+(fourth round), at the bar of 120k mechs (1 449): 6 497 → 7 990 → 9 690 →
+9 902 → 16 213 → 25 190 for 105k → 110k → 115k → 120k → 150k → 200k, and
+noční from 200k (7× nálet, 3× týl, 6× noční) - but only because your mechs
+raised the army without raising the drop, which made every nálet cheaper.
+With the drop raised with the army (fifth round, Turns below), at the bar
+of 120k mechs (1 285): 8× nálet at 1.2× nets 10 399 for 105k-120k mechs and
+10 377 for 150k-200k, and no noční pays at an army of 210 000 entered. A
+stock-sized send
+("all you have until his caps fall below it") is a plan only for that
+stock, so more mechs can plan up to ~2 % worse.
+- His losses, with k the intensity below: soldiers min(8 % X, 10·k), tanks
+  min(12 % T, 3·k), jets min(12 % J, 4·k), bases 6 % (Opevněné vojenské
+  základny) or 12 %, mechs 4 %.
   *Confirmed:* tanks 12.005 % (74 raids), jets 12.005 % (59), mechs 4.001 %
   (79; store-wide 1 192 of 1 215 pairs), bases 5.99 % fortified (33) and
   12.04 % not (46), the soldier cap 8.000 %; the 10 : 3 : 4 weights
   reproduce 47 of 49 store records.
 - Intensity k = 0.031 × (sent ÷ u − his mechs); your mechs lost 0.091 ×
-  sent × u, so 9.1 % × u of the send: 9-11 % on #152, 5.9 % on the import
-  below, 15 % at his 100 % on ghost (the page shows this run's share).
+  sent × u, so 9.1 % × u of the send: 9-11 % on #152, 5.4-5.5 % on
+  the import below, 15 % at his 100 % on ghost (the page shows this run's share).
   *Assumed forms*: the messages never give the mechs sent. Fitted
   on #95's 15 uncapped noční on #152 (per session kN 0.033 / 0.035 / 0.034,
   cN 0.093 / 0.090 / 0.095); leave one session out rms 13 % on k. Only
@@ -176,7 +706,12 @@ until his caps fall below it") is still a plan only for that stock.
   raids, median q 1.013, 74 within 5 %.
 
 **Nálet.** The nálet planner's laws, plus: bases 5 % fortified, 10 % not;
-your jets lost × (his readiness ÷ 100)^0.9. *Weakened:* the exponent comes
+your jets lost × (his readiness ÷ 100)^0.9 (now in the nálet planner too).
+The page tags as checked only the 16 % cap, bunkers, bases, spokojenost and
+the XP level; his jets below the cap and your losses are estimates (the
+form of the law is not identified; on 7.12 your losses are within 2 % in 6
+of the 7 raids with a known send and −4 % in raid 6, the economic one with
+60 000 jets; late raids' XP comes out 6-10 % low). *Weakened:* the exponent comes
 from the only case with nálety on both sides of one týl (#152 4.12, loss
 share ×0.914 ±1.2 % after −9 points). That gives 0.88-0.95 against a flat
 baseline, 0.82-0.84 against the trend before the týl, and 0.41-1.35 with
@@ -186,12 +721,40 @@ nálet planner's chosen size, his 16 % cap, or every jet; starts that send the
 same in every raid count once.
 
 **Turns.** After every raid, as the nálet planner counts them:
-- Your readiness falls by drop × 10 × sent × weight ÷ army (the nálet form's
-  4.5 points per 10 % of 210k), at least to 40 %. The weights are jet 1,
-  tank 1 and mech 1/3. *Assumed:* this is unit attack values 6 / 6 / 2. It
-  is the only weighting near #152 S12's turns per noční: 6.8-8.1 seen (from
-  the prestiž quanta), 8-10 with mechs at 1/3 (set by rebuilding the
-  mechs). Mechs weighted like jets give 13-14 turns, and by prestiž 11-12.
+- Your readiness falls by drop × 10 × units sent ÷ army (the nálet form's
+  4.5 points per 10 % of 210k), at least to 40 %, and every unit counts 1:
+  a mech, a tank and a jet alike (the user, 8.12: the drop depends on the
+  count share of all units sent out of the whole pool, bunkers included;
+  help 6.2.4: "na počtu vyslaných jednotek (čím větší část útočí, tím více
+  klesá)"; 6.2.2 lists noční tažení among the tactical attacks with týl and
+  nálet). The army field is that whole pool; the hint says so. When it is
+  smaller than your jets + mechs + tanks of the round form, both planners
+  use that sum and raise the drop in proportion (drop × sum ÷ army entered:
+  the drop was measured with the army as entered, 78k of ~210k → 83 %), so a
+  raid drops readiness as much as before, and say so (the round shortly,
+  the nálet planner above it in full). Fifth round: the fourth kept 4.5 on
+  the sum, which halved every drop on the user's 392 000 units - a 78 000-jet
+  nálet left 91 %, not the 83 % they read, the planner's size went back to
+  1.68 / 1.95 / 1.85 … over his +300 … +650 % (1.20 at all 15 now), and the
+  user's round became 7× nálet with týl + nálet "paying" (+5 361; −4 550
+  with the drop as measured). The drop field's hint says it belongs to the
+  army field. The 0.5 for a mech that the third round fitted to
+  #152's noční turns is gone (the weight fields and their migration too).
+  Noční sends are never in the messages: the fit inferred them, so what a
+  noční costs in readiness is unmeasured. With weight 1 and the inferred
+  sends, #95's 8 noční after týls and nálety on #152 4.12 cost 96 turns with
+  dotace from 90 % and 71 with dotace every turn, against ~60 seen from the
+  prestiž quanta; the 7 on 3.12 77 and 57 against 49. They fit only if fewer
+  mechs went than inferred (with dotace every turn ~80 % of them: 62 and 49;
+  from 90 % ~55 %) or a noční drops readiness less per unit than the 78k →
+  83 % nálet (with dotace every turn at ~70 % of that drop: 60 and 49; from
+  90 % at ~50 %: 65 and 48). A larger army does not do it (the fifth round
+  still said so): the drop was read with the army as entered, so on a larger
+  army it rises in proportion and the same raids drop readiness as much
+  (300 000 with the drop raised so, dotace every turn: 72 and 58, against 71
+  and 57). One noční with the mechs sent and your readiness before and after
+  it settles it; the page's noční check asks for exactly that. The tests
+  document the mismatch.
   Re-ready to the target as for nálety. The army grows by what the raid's
   turns make minus the units lost, as in the nálet planner. On the import
   below it goes 210 000 → 235 600 in 10 nálety, and the share sent falls
@@ -202,14 +765,16 @@ same in every raid count once.
   (the form's 1 150), or mechs (1 600), or tanks (862, *assumed*: the jets'
   factories). Production beyond earlier losses is banked in turns for later
   raids of any type. So a týl block banks ~15 turns of production, and the
-  noční after it rebuilds from that.
+  noční after it rebuilds from that. Unchecking "Výroba během útoků jde do
+  zásoby i pro další typ útoku" keeps the bank within one type (above).
 - cost = max(2 + re-ready, the turns that rebuild the losses after the
   bank); pa += 3.5 × jets per turn × cost − your lost prestiž. The run table
   shows the rebuild turns after the bank (it showed them before the bank,
   so 9 turns next to "9,6" read as a mistake).
 - He plays no turns during the round. His readiness, units and spokojenost
   do not come back. The page tags this as an assumption: it held on ghost
-  in nálet rounds of up to 63 turns, and týl + noční rounds run longer.
+  in his 6 nálet rounds (up to 12 raids; 7.12's 9 raids ≈ 63 turns by the
+  model) and in 3 more on #49 and #152, and týl + noční rounds run longer.
   *Confirmed on ghost:* his spokojenost drops match
   no-recovery to ≤ 0.09 points in every round, across 19- and 4-minute gaps.
   Other targets did recover after 1-6 minutes (#50, #173, #176). If ghost
@@ -219,18 +784,35 @@ same in every raid count once.
 prestiž, passive readiness and army by the turns actually played. The round
 planner uses each raid's cost. The two differ when leftover jets cover a send
 that falls with his cap, or when more jets must be made for a bigger send
-(the economic general from raid 4). When the nálet alone is the nálet
-planner's run, it is planRound's run itself; this matters for the search's
-nálet blocks (and its nálet-only plans that compete with that run). Played
-by the round's laws at the nálet planner's size, the round equals planBest's
-run bit for bit in these cases:
+(the economic general from raid 4). With only nálet possible the round is
+the nálet planner's run itself, so this matters for rounds with týl or
+noční. Played by the round's laws at the nálet planner's size, the round
+equals planBest's run bit for bit in these cases:
 - the ghost inputs of the tests (costs 11, 9, 9, 8, 7, 6, 5, 4, 4);
 - your bonus +118 % and +122 %;
 - the import at +161.8 %.
-Over 1 296 inputs with enough jets, some raid's cost differs in 71 of them,
-42 with the economic general. With the economic general from raid 4 and the
-round form's 80 000 jets, the nálet planner sends up to 106 600 jets. The
-round planner then says so and plans the nálet alone with your jets.
+Over 1 296 inputs with enough jets, some raid's cost differs in 75 of them
+and the total XP by more than 1 % in 196 (at most 7 %); over 1 979 random
+inputs of the tenth round, which also vary "Počet útoků" up to 30 and
+"nedoplňovat", by more than 1 % in 631, more than 5 % in 176, more than
+10 % in 53, at most 28.7 % and 11 turns (the "Why one accounting"
+paragraph above). So with týl or noční possible the planner's sends enter
+the round only as replayed by the
+round's laws, and the round says how those numbers differ from the
+planner's own when they are a turn or 1 % XP apart (seventh round, above;
+until then it mixed the two). With the
+economic general from raid 4 the nálet planner sends up to 78 100 jets
+(106 600 with no attack general from raid 1, more than the round form's
+80 000: the round planner then says so and plans the nálet alone with your
+jets).
+
+*The economic general.* "Bez útočného generála od útoku č. N" counts nálety
+only in the round: from the round's N-th nálet; týl and noční keep the
+attack general. The verdict says from which nálet, and a note says that týl
+and noční keep it. (A third review: it applied from the round's N-th raid of
+any type, silently. On the import with your units and N = 4 the round
+became 7× nálet, 6× týl, 16× noční, every týl and noční at ÷1.4; now it is
+the same as without the field, which has no nálety.)
 
 **What one measured raid of each type would pin down.**
 - First týl. If his readiness drops by 9 (from 100), the týl won. If it does
@@ -240,8 +822,9 @@ round planner then says so and plans the nálet alone with your jets.
 - First noční. His mechs = his mech loss ÷ 0.04; his tanks = tanks killed ÷
   0.12; his soldiers lost ÷ 10 = the intensity k when uncapped. With the
   mechs you sent, k and your loss give both noční constants (kN and cN). No
-  raid so far has a known send. Your readiness right after the raid gives
-  the mech's weight.
+  raid so far has a known send. The mechs sent and your readiness before and
+  after it give what a noční costs in readiness (the page asks for that, and
+  shows the drop it expects with every unit at 1).
 - First nálet after týls: your loss at his lower readiness gives the 0.9
   exponent.
 - Every raid: units sent, your readiness after it, the turns played until
@@ -251,7 +834,9 @@ round planner then says so and plans the nálet alone with your jets.
 **Ghost (#76), spy report 7.12 11:59.** He has 22 119 tanks, 189 663 mechs
 and 125 846 soldiers. With his +465 % only nálet is possible. The numbers
 here are for your +121.4 % (the tests' GHOST); the page's default +121 %
-gives 48 500, 381 000 / 259 100 and 102 069 XP in 63 turns at the bar 1 310.
+gives 48 500, 381 000 / 259 100, and both planners 9× nálet at 1.2×, 102 069
+XP in 63 turns at the bar 1 311 (fourth round: the nálet planner's 1.21×
+played 64 turns, and the round showed its own 1.2× and said why).
 - Týl needs ≥ 48 400 tanks at his 100 % (still 38 700 after 14 nálety),
   against ~30 000 (#95 sent 27-29k on 3.-4.12).
 - Noční needs ≥ 380 300 mechs at his 100 %, or 258 600 at 68 %. 68 % is what
@@ -259,8 +844,14 @@ gives 48 500, 381 000 / 259 100 and 102 069 XP in 63 turns at the bar 1 310.
   nálety it is still 303 900.
 
 The plan is the nálet planner's: 9 raids at 1.2× his strength (76 200 jets),
-101 929 XP in 63 turns, with its bar of 1 311 XP per turn; no whole-turn
-nálet-only plan nets more than a tenth of a turn's worth above it. The first
+101 929 XP in 63 turns, costs 11 9 9 8 7 6 5 4 4, with its bar of 1 312 XP
+per turn. (The fourth round chose 1.21×, 102 062 XP in 63 turns: 1.2× alone
+nets 1.1 % below the best size, 1.27×; averaged with its neighbours, fifth
+round, 0.6 % below the best average, so inside the 1 % band.) With the
+tests' REAL units of yours (80 000 jets, 150 000 mechs, 30 000 tanks: 260 000
+units, more than the army of 210 000) the army counts 260 000 and the drop
+5.6 per 10 %, so the plan is the same 9 raids (with the drop left at 4.5 it
+was 10 raids, 107 381 XP in 66 turns). The first
 version showed 9 raids with every jet, 102 541 XP in 64 turns. That was a
 different plan from the nálet planner's on the same tab, and worse at
 either bar. The round form's tanks, mechs and soldiers now start empty
@@ -268,51 +859,169 @@ either bar. The round form's tanks, mechs and soldiers now start empty
 silently combined with them); the import fills them in.
 
 With placeholder units (his 5 000 tanks, 60 000 mechs, 400 000 soldiers;
-your 80k jets, 100k mechs, 30k tanks) the best round is:
-- 6× týl at the minimum, then 6× nálet at 1.2× his strength, then 20× noční
-  at his loss caps (all 100 000 mechs until his caps fall below them, then
-  down to 55 900).
-- ~250 200 XP in 136 turns = 1 840 XP per turn; net 46 619 at the bar of
-  1 497. Before the second review: 7× nálet and 16× noční with every mech,
-  ~233 700 XP in 129 turns, net 40 766.
-- Three other plans net within 2 % (129-136 turns, 239 300-250 200 XP; týl
-  6-7, nálet 5-6, noční 18-20).
-- The nálet alone at this bar is 8× at 1.2× (96 213 XP in 59 turns, 1 631
-  per turn). The nálet planner's 9th raid earns 1 429 XP per turn, under
-  this bar, so its 9 raids (101 929 XP in 63 turns) net 7 628 against
-  7 899; the page says why it is not the plan above.
-With the page's +121 %: 250 468 XP in 136 turns, net 47 083.
+your 80k jets, 100k mechs, 30k tanks) and the army of 210 000, every unit at
+1 (fourth round) leaves only nálet paying: a noční of 100 000 mechs costs
+~21 points of readiness. The best round is the nálet planner's 9 raids at
+1.2×, 101 929 XP in 63 turns, net 19 446 at the bar 1 309 (týl + nálet nets
+17 072, noční + nálet 13 714). Before (mech 0.5): 6× nálet at 1.2×, 3× týl,
+20× noční at his loss caps, ~273 500 XP in 173 turns, net 43 783 at 1 328;
+with the mech weight 1/3 (before the third review) 6× týl, 6× nálet, 20×
+noční, net 46 619 at 1 497. The tests' placeholders now have an army of
+400 000, where týl and noční pay again:
+- 5× týl at the minimum, then 9× nálet at 1.2×, then 16× noční at his loss
+  caps (100 000 → 71 300 mechs): ~245 500 XP in 140 turns = 1 754 XP per
+  turn; net 35 987 at the bar of 1 497. The týl comes first now: it costs
+  ~3 points of readiness instead of ~6.
+- Five other plans net within 2 % (131-142 turns, 231 400-248 100 XP; týl
+  5-6, nálet 7-9, noční 14-16). The noční constants move it much more
+  (Limits).
+- The nálet planner sends up to 81 200 jets with this army, more than your
+  80 000; the nálet alone is 10× with every jet (107 350 XP in 65 turns, net
+  10 062).
+- Under the verdict: "Noční jde až po 3 týlech: na jeho začátku potřebuje
+  120 300 mechů, po nich 95 000; máte 100 000. Plán ho hraje až po 14.
+  útoku, kdy stačí 72 300." and the týls give ~355 XP per turn themselves
+  (bar 1 497) but cut his defence by 28 % and bank ~7.9 turns of production.
+With the page's +121 %: 6× týl, 7× nálet with every jet, 16× noční, 242 301
+XP in 138 turns, net 35 437 (the top is flat).
 
 *Caution.* The Bonus tab's calculator, without the defender's generals and
 advances, reads this spy report as +161.8 %, not +465 %. The import button
 copies that number; its message, and a note under any round with týl or
 noční, say to check it. At +161.8 % the týl needs only 22 400 tanks and the
 noční 176 200 mechs (119 800 at 68 %). With your 30 000 tanks and 150 000
-mechs, the best round then becomes 2× týl and 9× noční at the 1.2× minimum
-(148 000 → 104 300 mechs; his loss caps, 144 500 → 97 600, are below it):
-~138 400 XP in 52 turns, ~2 660 XP per turn. Its first noční needs 148 000
-of your 150 000 mechs (1.3 % slack); the page flags it. The nálet planner's
-10 raids give 57 049 XP in 44 turns, 1 297 XP per turn. Without your tanks
-and mechs, the nálet alone in whole turns is 8× at 1.4× (52 448 XP in 39
-turns, net 6 660 at the nálet planner's bar of 1 174; its 10 raids net
-5 390). Whether týl and noční are possible on ghost at all depends on that
-one input.
+mechs (the army counts 260 000, the drop 5.6 per 10 %), the best round then
+becomes 3× nálet at 1.4×, 2× týl with every tank, 5× noční at 1.2× (136 400
+→ 114 500 mechs): ~105 500 XP in 80 turns, ~1 319 XP per turn, net 12 899 at
+the bar of 1 157. (Fourth round, the drop left at 4.5: 4× nálet at 1.7×, 2×
+týl, 6× noční, ~126 600 XP in 84 turns, net 16 176 at 1 314; before that,
+mech 0.5: 2× týl and 13× noční, ~170 900 XP in 88 turns, net 29 389 at
+1 608.) Under the verdict: the noční is possible after 3 nálety and 1 týl
+(176 200 mechs at his start, 147 800 there; 150 000 yours), the týl from his
+start but played after 3 nálety (earlier it nets 570 less), and raids 4-5,
+the týls, give ~1 073 XP per turn themselves, but only after the 4th do
+your 150 000 mechs suffice for the noční, and they cut his defence by 16 %
+and bank ~2.4 turns. A line above the nálet planner says the round gives
+more in all and above the bar, with totals: ~105 482 XP in 80 turns, net
+12 899, against the planner's ~56 541 XP in 44 turns, net 5 621. With
+134 000 mechs instead the first noční, at his 84 %, needs 133 500 of them
+(0.3 % slack); the page flags it, says that his readiness link was never
+measured for noční (every fitted noční ran at his 68-69 %), and shows 7×
+nálet, 2× týl, 5× noční with 5.6 % slack: 118 361 XP in 93 turns, net
+10 733 instead of 13 660. Without your tanks and mechs the nálet planner
+recommends 1.37× (the smallest size within 1 %; 1.2× nets 10 % below the
+best, 1.41×): 9 raids, 57 061 XP in 44 turns, and since the fifth round the
+round shows the same plan (the fourth round showed 8× at 1.4×, 52 448 XP in
+39 turns, net 7 191 at its bar of 1 160 against the run's 6 002, a turn's
+worth; on the page's default +121 % the planner's 1.36×, 57 157 XP in 44
+turns, where the round showed 9× at 1.7×, 65 395 XP in 50 turns, net 7 327).
+Whether týl and noční are possible on ghost at all depends on that one
+input.
 
-**Limits (second review, 8.12).**
+*The user's round (8.12).* His jets 10 000, bunkers 20 086, bases 2 243,
+land 16 177, spokojenost 107.99, prestiž 2 142 152, +585 %, weapons 45, rank
+12, tanks 28 051, mechs 200 004, soldiers ~169 475, readiness 88 %; you
++123 %, Robokracie, Stratég 8, prestiž 1 095 000, rank 12, mozek, line,
+production 1 311, army 210 000, drop 4.5, target 98, your 80 000 jets,
+260 000 mechs, 52 000 tanks. The page said 14× nálet (XP per turn falling to
+~700), then 7× týl, then 10× noční (mech 1/3; 6× týl at 0.5). Týl needs
+~65 000 tanks at his start and noční ~328 000 mechs at his 68 %; each
+nálet cuts his multiplier 1-3 % (bases, spokojenost), so after 14 nálety
+týl needs 50 150; the late nálety looked cheap because the production of
+their readiness-bound turns was banked and later shortened the noční
+rebuild. In the fourth round the army counted 392 000 (your 80 000 + 260 000
++ 52 000 units) with every unit 1 but the drop left at 4.5: a noční of
+~250 000 mechs cost ~29 points, and the round was 7× nálet at 1.2×, 41 596
+XP in 26 turns, with týl + nálet "paying" (+5 361). With the drop raised to
+8.4 with the army (fifth round, Turns above: a 78 000-jet nálet takes the 17
+points they read), a noční with all 260 000 mechs (63 % of the army) takes
+53 points (99 → 46 %, 16 turns of re-ready), and the round is the nálet
+planner's 5× nálet at the 1.2× minimum (his 16 % cap is below it), by the
+round's laws 33 120 XP in 22 turns (1 505 per turn, net 4 695 at the bar
+1 292; the planner above counts the same raids 33 168 XP in the same 22
+turns), with either bank setting (dotace every turn: 4×, 28 211 XP in 18
+turns, the planner 28 249). Týl + nálet nets −4 550 (11× nálet, 1×
+týl), all three −20 729 (13× nálet, 6× týl, 1×
+noční). Under the verdict: "Týl ani noční tažení se nevyplatí (níže).
+Nejblíž laťce je týl + nálet (zisk −4 550). Týl jde až po 11 náletech: na
+jeho začátku potřebuje 65 000 tanků, po nich 51 500; máte 52 000. Noční jde
+až po 13 náletech a 6 týlech (kombinace všech tří typů, zisk −20 729): na
+jeho začátku potřebuje 424 800 mechů, po nich 259 100; máte 260 000. Jeden
+noční s 260 000 mechy (63 % armády) vám pak ubere 53 bodů připravenosti (z
+99 na 46 %): dopřipravení 16 tahů." With dotace every turn all three types
+pay a little (+3 334: 13× nálet, 6× týl, 8× noční; "Nejlepší z nich je
+kombinace všech tří typů"). With an army of 600 000 (the drop then stays
+4.5) the round is 11× nálet, 2× týl (net 7 432).
+
+**Limits (second and third review, 8.12).**
 - One block per type. Switching the send inside a type nets a little more:
-  on the placeholders 6× týl, 3× nálet at 1.2× and 3× at 1.4×, then 20×
-  noční at his loss caps nets 48 026 (+3.0 %); with his +300 % nothing.
-  Before the loss-cap fix this gap was 15-19 % and 9 %.
-- The top is flat. ±1 % on one input changes the plan in 5 of 36 cases on
+  on the placeholders 3× nálet at 1.2× and 3× at 1.4×, then 3× týl and 20×
+  noční at his loss caps nets 44 020 (+0.5 %); at the mech weight 1/3 the
+  same split gained 3.0 %, with his +300 % nothing. Before the loss-cap fix
+  this gap was 15-19 % and 9 %.
+- The top is flat. ±1 % on one input changed the plan in 5 of 36 cases on
   the placeholders (14 before), 13 of 36 with his +300 % and 250 000 mechs
-  of yours, 2 of 36 on ghost's real units; the shown XP or turns then move
-  by up to 6-14 %, while the old plan stays within 1-2 % of the new net.
-  Hence the near-tie note.
+  of yours, 2 of 36 on ghost's real units (second review, mech weight 1/3);
+  the shown XP or turns then moved by up to 6-14 %, while the old plan
+  stayed within 1-2 % of the new net. Hence the near-tie note.
+- The noční constants move it much more. No raid has measured kN and cN (no
+  known send). On the placeholders kN or cN ±30 % moved the plan between 2
+  and 11 nálety and 3 and 6 týls before the noční (mech 0.5); following the
+  base plan when cN is 30 % higher cost ~26 turns' worth of the bar (~10 at
+  +10 %), when kN is 30 % off ~3. With every unit at 1 (fifth round, full
+  searches): on the placeholders with the army of 400 000 the 14 raids
+  before the noční become 11, 14, 19 and 15 (kN +30 %, kN −30 %, cN +30 %,
+  cN −30 %; fourth round 11, 14, 18, 15); on the import with your units (the
+  drop raised with the army) the 5 become 5, 7, 8, and with cN −30 % the
+  plan drops týl and noční (9× nálet at 1.7×; fourth round: 6 → 6, 7, 9,
+  and 8× nálet, 2× noční). So the note says the
+  count can move "o jeden až několik" (the recheck: "o několik" was wrong on
+  the import, where it then moved by one; per case it would take four more
+  searches). The týl constant cT ±15 % changes nothing. Hence the note under
+  such plans: play the first noční as early as the plan allows, write down
+  the mechs sent and lost and his soldiers lost, and plan again.
+- His readiness in the noční: his strength × readiness is the help's; every
+  fitted noční ran at his 68-69 %. At his 84 % (the import) an exponent of
+  0.75 instead of 1 would raise the noční minimum by ~4 % (third review).
+  Hence the 5 %-slack plan beside a tight noční outside 68-70 %.
 - The bar is 80 % of this target's own best rate. On a weak target the plan
-  is a short burst: at his +150 % on the placeholders, 7× noční at 2× (100 792
-  XP in 28 turns, bar 3 045), while 13 more noční would still give 2 156 XP
-  per turn (the nálet alone 1 298). The page shows that.
-- Time: up to ~0.5 s for the largest trees (see the top of this section).
+  is a short burst: at his +150 % on the placeholders, 8× noční at 2×
+  (111 353 XP in 40 turns, bar 2 281); the next noční gives 2 086 XP per
+  turn, the next 4 (while they give at least 80 % of the bar) 36 259 XP in
+  17 turns (2 133 per turn), all 12 more 78 160 XP in 45 turns. The page
+  shows that. One bar across several targets is not modelled: the third
+  review found +5 to +29 % more XP from splitting a turn budget between
+  ghost and #163 than from each target's own plan (mech weight 1/3).
+- The planner above chooses in fractions of a turn. On a 1 152-input grid of
+  only-nálet rounds its run was within a tenth of a turn's worth of the
+  whole-turn best (in either accounting) in only 14-15 % (third review);
+  so the round showed another nálet plan, and said by how much and why.
+  The planner now chooses on a fine grid (fourth round, below), but still
+  in fractions of a turn, and whole turns move a plan by a turn or so: with
+  týl or noční possible the round keeps the planner's raids (by its laws)
+  within 1.5 turns' worth (fifth and seventh rounds, above); with only nálet
+  it is the planner's plan. The round's own 8 sizes are not a fine grid: on the default page
+  at his +161.8 % a 1.49× start netted 8 630 against the round's 6 528 (9×
+  at 1.4×) (third review).
+- Your stocks are fixed in the plan. What the round produces beyond its
+  losses is banked in turns for later losses, not added to the next
+  block's stock; a few units short can drop a 300 000 XP round to 20 000
+  (the note above). With no turn limit the plan counts on playing it all:
+  following a 138-173-turn plan for 100 turns gave 3-16 % less than the
+  page's own 100-turn plan, for 60 turns 36-43 % less (third review, mech
+  weight 1/3); hence the long-round note.
+- Time: up to ~0.9 s in node for the largest trees with both bank settings,
+  plus a plan more for each of the two notes above (see the top of this
+  section).
+- The army: when the army entered is smaller than your jets + mechs +
+  tanks, both planners count the sum and raise the drop per 10 % with it
+  (fifth round; the fourth kept the 4.5 measured on the army as entered,
+  78 000 jets of ~210 000 → 83 %, and so halved every drop on the user's
+  392 000 units). The growth of the army during the round is then relative
+  to the sum. Bunkers count too, so even the sum is a lower bound: enter
+  the whole army and the drop measured on it.
+- The týl split looks only at the chosen plan's first nálet block before
+  its týl, with the same sizes; it is no wider search (fourth round).
 
 ## Nálety: how many jets to send (2026-12-07)
 
@@ -326,7 +1035,9 @@ Poznatky tab plays a whole round with these laws (`page.js` planRound,
 +465 % from the calculator at weapons 40 %, decaying with his bases and
 spokojenost; yours +121 % × Robokracie 1.2 × Stratég 8 = ×3.72, ÷1.40 on the
 economic-general raids), the loss constant is 0.208: the 7 raids of 7.12 with a
-known send sit at 0.985–1.043, both generals alike. Bunkers destroyed = 0.97 %
+known send sit at 0.985–1.043, both generals alike (the tests' replay now:
+0.958–1.015, model ÷ seen; within 2 % except raid 6, the economic one with
+60 000 jets, at −4 %). Bunkers destroyed = 0.97 %
 of the jets sent (0.94–1.02 %), at most 4 % of his. Replaying 7.12 with the
 sends: losses within 5 % on every known raid, his jets within 3 %, XP 0.96–1.04
 on raids 1–5 and 0.90–0.94 on 6–9 (the preset's known late-raid low).
@@ -341,6 +1052,106 @@ in 5 turns, as they reported). With it, raids 1–3 of a ghost round are set by
 replacing ~11k jets (~10 turns), and readiness binds only from raid ~5. The
 drop per share is one reading; whether readiness also moves during the 2
 attack turns is unknown (the planner uses the readiness shown after them).
+
+*The figures in the next two paragraphs and the list below are the first
+versions' (7.12), before the whole-turn run, the bar from the first 3 raids,
+the readiness bands and the size choice below. The current planner on the
+tests' ghost (+121.4 %): 9 raids at 1.2×, costs 11 9 9 8 7 6 5 4 4,
+101 929 XP in 63 turns at the bar 1 312; 1.4× gives +728 XP for +1.09 turns
+over 9 raids and nets 16 825 against 17 524 at 1.2×; raid 1 leaves your
+readiness at 83.7 %. The user's +200 % test: his cap nets the
+most (4.35×), the smallest size within 1 % of it is 4.14×: 4 raids, 45 459
+XP in 28 turns, 1 624 XP per turn (it was the cap: 45 745 XP in 28 turns).*
+
+**Send size, fourth round (8.12).** The user swept his bonus over 300, 400,
+500, 550, 600 and 650 % on their form (dotace every turn, the economic
+general from raid 6) and got best sizes 2.27, 1.41, 1.25, 1.20, 1.30 and
+1.20×: confusing. Two causes. A real trend: the lower his bonus, the bigger
+the raid, because his 16 % cap sits at 3.44× his jets while the minimum is
+1.2× his strength, so the room between them grows. And noise: re-ready in
+whole readiness steps (a raid leaving 85.9 % instead of 86.0 % re-readied a
+third of a turn slower, dotace from 90 %), so neighbouring sizes 0.02×
+apart differed by up to 17 % of the best net (6.6 % with dotace from 90 %);
+and the economic general switching at raid 6. Now:
+- the planner's re-ready (`reReadyFrac`) is the stepped count averaged
+  over one step width around the readiness after the raid (32 points), and
+  made non-increasing in readiness (a running maximum from above, tabled
+  every 0.02 point per target and dotace, interpolated): a bigger raid never
+  re-readies faster; 0 from the target up. It stays within 0.35 turn of the
+  stepped count with dotace (from 90 % or every turn) and within 0.85
+  without (where the stepped count jumps by up to a whole turn at a band's
+  edge). The jumps between sizes 0.02× apart fell to 2.2 % (every turn) and
+  2.5 % (from 90 %) of the best net. Whole-turn runs are unchanged.
+- `planBest` chooses on a fine grid (0.01× his strength, at most 150 sizes;
+  2-5 ms in node) and recommends the smallest size whose net is within 1 %
+  of the best, with the range within 1 % (lo-hi, "ne všechny velikosti mezi
+  nimi" when the set has a gap; 36 of 264 inputs of a grid over the user's
+  form). The verdict says "1,20–1,31× jeho síly vyjde do 1 % nastejno,
+  doporučuji nejmenší"; the sizes table keeps ~10 sizes plus the
+  recommended one and the best, shades the ones within 1 % and names
+  "doporučeno", "do 1 %" and "nejvíc". A start of your own is compared with
+  the recommended size.
+- Fifth round: each size's net is first averaged with the sizes within
+  ±0.03× of it (`netAvg`; at least the grid's neighbours), and the 1 % band
+  is on these averages. A review found the hard 1 % cut deciding between
+  far-apart sizes on single sizes: on ghost (dotace from 90 %) 1.2× at his
+  +350 %, 1.78× at +360 % (1.2× alone 98.9 % of the best), 1.42× at +410 %
+  (one size at 99.0 %, its neighbours 98.5 %), and on the default page 1.21×
+  against the round's 1.2×. Now +360 % gives 1.2×, +410 % 1.29×, the
+  default page 1.2× in both planners, and ghost +300 … +650 % by 10 gives
+  1.2× at 31 of 36 bonuses (26 before; the size jumps up by 0.66× in all
+  where his bonus rises, 0.83× before). What is left are humps of the curve
+  within ~1 % of each other, where one more raid reaches his cap: at +370 %
+  1.2× and 1.71-1.79× (the verdict then says by how much the safe minimum
+  falls short: "bezpečné minimum 63 351 vyjde o 1,6 % hůř než nejlepší
+  velikost"). The sizes table still shows each size's own net; its hint
+  says the comparison is averaged. A start of your own below the safe
+  minimum is said so ("Váš začátek 78 000 stíhaček je pod bezpečným
+  minimem; plán počítá s 85 774"; the run started at the minimum, so the
+  note never showed), and a minimum above his cap is "Jediná možná
+  velikost je bezpečné minimum …: jeho strop … je pod ním", every raid
+  tagged "minimum (jeho strop je níž)", not "jeho strop".
+- Sixth round (the recheck of the fifth): the verdict's numbers are the
+  sizes table's. The safe minimum's shortfall is its own net against the
+  size with the most (both in the table: on ghost at +370 % 11 052 against
+  11 228, 1.6 %; the fifth took its one-sided average against the best
+  average, 1.4 %), and a minimum that pays no raid is "s bezpečným minimem
+  17 650 se nevyplatí ani první útok" (the average said "o 100,0 % hůř" in
+  49 of 360 random renders while the table said "nevyplatí se"). With a
+  start of your own the recommended size's advantage is the difference of
+  the two rows' nets ("o 897 XP víc nad laťkou" on ghost with "Začít s" 90
+  000: 17 524 − 16 627; the fifth quoted the averages' 925). Without both
+  prestiges a start below the minimum is said too: "Váš začátek 78 000
+  stíhaček je pod bezpečným minimem; plán počítá s 85 774. Začněte s 85 774
+  stíhačkami (1,20× jeho síly). Bez obou prestiží nespočítám XP." (the
+  fifth raised it silently there).
+Best size before → after (in brackets the sizes within 1 %), his +300 /
+350 / 400 / 450 / 500 / 550 / 600 / 650 %:
+- dotace from 90 % (the user's habit), economic general from raid 6: 1.32 /
+  1.20 / 1.20 / 1.20 / 1.20 / 1.20 / 1.20 / 1.20 → 1.20 everywhere (up to
+  1.22-1.28; fifth round, averaged, the same);
+- from 90 %, no economic general: 1.56 / 1.39 / 1.41 / 1.25 / 1.20 / 1.20 /
+  1.20 / 1.20 → 1.20 everywhere (up to 1.23-1.39);
+- every turn, economic general from raid 6: 2.27 / 1.94 / 1.41 / 1.36 / 1.25
+  / 1.20 / 1.30 / 1.20 → 2.34 / 1.74 / 1.27 / 1.33 / 1.21 / 1.20 / 1.23 /
+  1.20 (fourth round) → 2.34 / 1.73 / 1.27 / 1.33 / 1.20 / 1.20 / 1.20 /
+  1.20 (fifth; the switch at raid 6 still bends it at 450 %);
+- every turn, no economic general: 2.27 / 1.94 / 1.41 / 1.31 / 1.20 / 1.20 /
+  1.25 / 1.20 → 2.34 / 1.76 / 1.39 / 1.29 / 1.20 / 1.20 / 1.20 / 1.20 → 2.34
+  / 1.75 / 1.39 / 1.27 / 1.20 / 1.20 / 1.20 / 1.20, never bigger at a higher
+  bonus of his.
+At his 465 / 484 / 585 / 650 % (from 90 %, economic from raid 6) the plan is
+now 1.20× and 10 raids at all four (111 944 / 115 225 / 130 696 / 141 741 XP
+in 62 / 66 / 84 / 96 turns; it was 1.20 / 1.25 / 1.25 / 1.20×), also with
+your 392 000 units of the round form (fifth round: the drop raised with the
+army; with it left at 4.5 the sizes went 1.68 / 1.95 / 1.85 … over his +300
+… +650 % again). On the tests' ghost the 1.2× minimum nets 1.1 % below the
+best (1.27×: a real hump in a smooth curve), so the fourth round chose 1.21×
+(76 800 jets); averaged with its neighbours it is 0.6 % below, so the plan
+is 1.2× (76 200 jets), on the page's default too, and the round shows the
+same plan. On the import (+161.8 %) it is 1.37× (1.2× nets
+10 % below the best, 1.41×; within 1 %: 1.37-1.60×): 9 raids, 57 061 XP in
+44 turns (on the page's default +121 %: 1.36×, 57 157 XP in 44 turns).
 
 **Send size (7.12 night).** 1.2× is the safe minimum, not the best size. The
 user found 1.4× gave more total XP than 1.2×, which the planner's old stop
@@ -363,7 +1174,8 @@ a negative gain. Now re-ready is counted in fractions of a turn (the last turn
 only in part; its excess carries to the next raid, which is what whole turns
 average to), the bar is 80 % of the best size's first 3 raids, and a size whose
 first raid is under the bar shows 0 raids ("nevyplatí se"). That case now
-picks his cap: 4 raids, ~45.8k XP, ~27 turns, ~1,716 XP per turn.
+picks his cap: 4 raids, ~45.8k XP, ~27 turns, ~1 716 XP per turn (in
+fractions of a turn; the run in whole turns: 28 turns, 1 634).
 
 - **His jets lost = 0.0574 × (your jets ÷ his jets)^0.83, at most 16 %** (the
   cap, reached at 3.44× his jets). ±3.2 % over the 13 raids below the cap.
@@ -380,13 +1192,16 @@ picks his cap: 4 raids, ~45.8k XP, ~27 turns, ~1,716 XP per turn.
   his bonus. Every raid opened at 1.18–1.30× and won; the page uses 1.2× (the user).
   Late in a round with the economic general that minimum is above his cap, so
   send the minimum.
-- **Turns:** a big raid drops readiness to ~87 %, and the user re-readies to
-  ≥98 % before every raid: 2 + 5 = 7 turns, ~8k jets produced. Turns per raid =
-  max(7, jets lost ÷ 1 150). XP per turn ≈ production × XP per lost jet (~1.45
+- **Turns** (first version): a big raid drops readiness to ~87 % (the
+  planner now: 83.7 % for 76k of 210k), and the user re-readies to ≥98 %
+  before every raid: 2 + 5 = 7 turns, ~8k jets produced. Turns per raid =
+  max(7, jets lost ÷ 1 150) (now max(2 + re-ready, the turns that rebuild
+  the losses after the bank): 11 9 9 8 7 6 5 4 4 on 7.12). XP per turn ≈ production × XP per lost jet (~1.45
   strong general, ~1.2 economic). Holding the stock vs letting it drift, and
   65k vs 100k at the start, all land within ~2–4 % per turn; past the cap costs
   4–11 %. Stop when a raid loses clearly less than a re-ready produces (raid
-  5–6 on a ~31k-jet ghost).
+  5–6 on a ~31k-jet ghost in the first version; the planner now stops at
+  raid 9).
 - His bonus drops within a round with spokojenost (−14 % of (S − 60) per raid,
   0.5 % bonus per point) and bases (−5 % per raid): 80 % and 1 700 bases ≈
   −11 %, which the page's calculator confirms (+465 % → +404 %). His defence XP

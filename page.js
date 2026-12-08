@@ -14,8 +14,10 @@
  *     bases: 5 % (Opevněné vojenské základny; 10 % without);
  *     spokojenost: 14 % of (spokojenost − 60);
  *   - you lose 0.208 × sent^0.72 × (his jets + ½ bunkers)^0.22 ×
- *     (his bonus ÷ yours)^1.2 (the 7 raids of 7.12 with a known send, ±2 %,
- *     both generals; the exponents from 34 raids of 30.11–6.12, ±5.6 %);
+ *     (his bonus ÷ yours)^1.2 (the 7 raids of 7.12 with a known send: 6
+ *     within 2 %, raid 6 −4 %; both generals; the exponents from 34 raids of
+ *     30.11–6.12, ±5.6 %); at his readiness r below 100 his bonus is at 100
+ *     and the loss × (r/100)^0.9 (one event, #152);
  *   - XP: the nálet preset "(4.12)" of the Útoky tab.
  *
  * Below it, planCombined plans a whole round of týl, noční tažení and nálet on
@@ -23,6 +25,9 @@
  */
 (function (root) {
     'use strict';
+    // the built-ins the planners use, as closure constants: in a vm context (the tests' page sandbox) every global is
+    // looked up through node's interceptor, and a search there took 6-7 s where node and Chrome take ~1 s (8.12)
+    const { Math, Number, Object, Array } = root;
 
     const M = {
         KILL_K: 0.0574, KILL_X: 0.83, KILL_CAP: 0.16,
@@ -52,8 +57,14 @@
         return j * Math.min(M.KILL_CAP, M.KILL_K * Math.pow(n / j, M.KILL_X));
     }
 
-    /* The bases part of his bonus (help 6.2.4: 0–20 %). */
-    const basesEffect = (z, land) => land > 0 ? 0.2 - 0.2 * Math.exp(-11 * z / land) : 0;
+    /* The bases part of his bonus (help 6.2.4: 0–20 %). The last one is
+     * kept: a týl leaves his bases as they were, so a block of týls asks for
+     * the same one again (a search plays over a million raids). */
+    let basesZ = NaN, basesLand = NaN, basesVal = 0;
+    const basesEffect = (z, land) => {
+        if (z !== basesZ || land !== basesLand) { basesZ = z; basesLand = land; basesVal = land > 0 ? 0.2 - 0.2 * Math.exp(-11 * z / land) : 0; }
+        return basesVal;
+    };
 
     /* The attack general's multiplier. Abilities multiply; Osvoboditel counts
      * only against a more prestigious country. */
@@ -69,7 +80,7 @@
     /* Readiness gained by one played turn (the user, 7.12; help 6.2.4 "1–6 %
      * per turn"): +1 at 90–99 %, +2 at 80–89 %, +3 at 70–79 %, +4 at 60–69 %
      * (the user expects these two), so +5 and +6 below; never under 40 %. */
-    const readyGain = r => r >= 100 ? 0 : Math.max(1, Math.min(6, 10 - Math.floor(r / 10)));
+    const readyGain = r => r >= 100 ? 0 : r >= 90 ? 1 : r >= 80 ? 2 : r >= 70 ? 3 : r >= 60 ? 4 : r >= 50 ? 5 : 6;
 
     /* Turns from readiness r back to the target. Dotace adds +2 in a turn:
      * 'always', 'never', or 'from90' (the user's habit: play the turns below
@@ -85,20 +96,69 @@
         return { turns: t, r };
     }
 
-    /* The same in fractions of a turn, as the planner counts it: the last turn
-     * counts only the part it needs, because what it gives beyond the target
-     * carries to the next raid. Whole turns go 2, 3, 2, 3 … from raid to raid;
-     * this is what they average to, so XP per turn doesn't jump with them. */
-    function reReadyFrac(r, target, dotace) {
-        const goal = Math.min(100, target);
+    /* The stepped count in fractions of a turn: whole turns, and of the last
+     * one only the part it needs (what it gives beyond the target carries to
+     * the next raid). */
+    function reReadyStep(r, goal, dotace) {
+        const always = dotace === 'always', never = dotace === 'never';
         let t = 0;
         while (r < goal - 1e-9 && t < 200) {
-            const dot = dotace === 'always' || (dotace !== 'never' && r >= 90);
-            const step = readyGain(r) + (dot ? M.DOTACE : 0);
-            if (r + step >= goal) { t += (goal - r) / step; r = goal; break; }
+            const step = readyGain(r) + (always || (!never && r >= 90) ? M.DOTACE : 0);
+            if (r + step >= goal) return t + (goal - r) / step;
             r += step; t++;
         }
-        return { turns: t, r };
+        return t;
+    }
+    /* The re-ready as the planner counts it, in fractions of a turn: the
+     * stepped count averaged over one step width around r (32 points). Where
+     * in a turn's step a raid leaves you is not known (the drop per unit is
+     * one reading), and the stepped count jumps with it: a raid leaving 85,9 %
+     * instead of 86 % changed the re-ready by a third of a turn, and send sizes
+     * 0,02× apart by up to 17 % of the best net. Made non-increasing in r (each
+     * point the most of it and of every point above, on a 0,02 grid,
+     * interpolated), so a bigger raid never re-readies faster; 0 from the
+     * target up, the window narrowing towards it so the count goes to 0
+     * there (a review: it dropped from 1/8 turn to 0 at the target). Whole
+     * turns average to about this. */
+    const READY_GRID = 0.02, READY_PTS = 32, readyTables = {};
+    function readySmooth(r, goal, dotace) {
+        const dot = dotace === 'always' || (dotace !== 'never' && r >= 90);
+        const w = Math.min(readyGain(r) + (dot ? M.DOTACE : 0), 2 * (goal - r));
+        let s = 0;
+        for (let k = 0; k < READY_PTS; k++) s += reReadyStep(r + w * ((k + 0.5) / READY_PTS - 0.5), goal, dotace);
+        return s / READY_PTS;
+    }
+    let readyLast = null;
+    function readyTable(goal, dotace) {
+        if (readyLast && readyLast.goal === goal && readyLast.dotace === dotace) return readyLast;
+        const key = goal + '|' + dotace;
+        let tb = readyTables[key];
+        if (!tb) {
+            // points 0, h, 2h … below the goal, and the last just under it
+            const n = Math.max(1, Math.ceil(goal / READY_GRID - 1e-9));
+            const xs = new Float64Array(n + 1), ys = new Float64Array(n + 1);
+            for (let i = 0; i < n; i++) xs[i] = i * READY_GRID;
+            xs[n] = goal - 1e-7;
+            for (let i = n; i >= 0; i--) {
+                const y = readySmooth(xs[i], goal, dotace);
+                ys[i] = i < n && ys[i + 1] > y ? ys[i + 1] : y;
+            }
+            tb = readyTables[key] = { goal, dotace, xs, ys, n };
+        }
+        readyLast = tb;
+        return tb;
+    }
+    function reReadyFrac(r, target, dotace) {
+        const goal = target < 100 ? target : 100;
+        if (!(r < goal - 1e-9)) return { turns: 0, r };
+        const tb = readyTable(goal, dotace);
+        if (r <= 0) return { turns: tb.ys[0], r: goal };
+        let i = (r / READY_GRID) | 0;
+        if (i > tb.n - 1) i = tb.n - 1;
+        const x0 = tb.xs[i], x1 = tb.xs[i + 1];
+        let f = (r - x0) / (x1 - x0);
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        return { turns: tb.ys[i] + f * (tb.ys[i + 1] - tb.ys[i]), r: goal };
     }
 
     /* The page's rank rule (attacks.js rankPenalty): −5 % per rank the
@@ -131,14 +191,32 @@
         return x * Math.min(1, (1 - cut * (line ? 1 : 0)) / h);
     }
 
+    /* Your whole army for the readiness drop: the form's army (every unit
+     * counts 1, bunkers too: the user; help 6.2.4), or your jets + mechs +
+     * tanks of the round form when they add up to more. null without it. */
+    function armyPool(o) {
+        const army = pos(o.army, null);
+        return army === null ? null : Math.max(army, pos(o.myJ, 0) + pos(o.myM, 0) + pos(o.myT, 0));
+    }
+    /* The drop per 10 % of the army used: the form's drop was measured with
+     * the army as entered (78k of ~210k → 83 %), so a raised army raises it
+     * in proportion and a raid of the same size drops readiness as much as
+     * before (a review: kept at 4,5 on 392 000 it halved every drop). */
+    const dropFor = (drop, armyIn, army) => armyIn > 0 && army > armyIn ? drop * army / armyIn : drop;
+
     /* A whole round. Returns null when his jets or either bonus is missing.
      * o (strings from the form are fine):
      *   J B Z land S pd hisPct w hisRank        the target (spy report)
+     *   rH0          his readiness (%; hisPct is his defence at 100): his
+     *                strength × rH0/100, your jets lost × (rH0/100)^0.9, as
+     *                in the round planner; 100 when not given
      *   fortified    Opevněné vojenské základny: bases 5 % a raid (10 % when
      *                false; 5 % when not given)
      *   yourPct robo strateg nacionalista osvoboditel genLevel econFrom
      *   pa yourRank mozek line war               you
      *   prod army drop dotace target r0          production and readiness
+     *   myJ myM myT  your units of the round form: the army is at least their
+     *                sum (armyPool), the drop raised with it (dropFor)
      *   margin start mode raids cutoff           the plan
      *   sends                                    (tests) jets per raid, fixed
      *   whole    whole turns, as a real run is played (re-ready to the target,
@@ -160,10 +238,12 @@
         const econFrom = pos(o.econFrom, Infinity);
         const yoursAt = (i, pa, pd) => base * (i >= econFrom ? 1 : generalMul(gens, o.genLevel, pa, pd));
 
-        const prod = pos(o.prod, 1150), army0 = pos(o.army, null);
-        const drop = pos(o.drop, 4.5);
+        const prod = pos(o.prod, 1150), army0 = armyPool(o);
+        const dropIn = pos(o.drop, 4.5), drop = dropFor(dropIn, pos(o.army, 0), army0);
         const dotace = ['always', 'never'].includes(o.dotace) ? o.dotace : 'from90';
         const target = pos(o.target, 98), r0 = pos(o.r0, 100);
+        // his readiness (rH0, as the round planner): his strength × rH, your loss × rH^0.9; 1 = as before
+        const rH = Math.min(100, pos(o.rH0, 100)) / 100;
         const margin = pos(o.margin, 1.2), raids = Math.min(30, Math.round(pos(o.raids, 10)));
         const cutoff = pos(o.cutoff, 80) / 100, refill = o.mode !== 'ready';
         const war = pos(o.war, 1), rankPen = rankPenalty(o.yourRank, o.hisRank);
@@ -172,9 +252,9 @@
         let J = J0, B = pos(o.B, 0), Z = Z0, S = S0 === null ? 100 : S0;
         let pa = pos(o.pa, null), pd = pos(o.pd, null);
         const need = (i) => {
-            const H = hisAt(Z, S), Y = yoursAt(i, pa || 1, pd || 0);
+            const H100 = hisAt(Z, S), H = H100 * rH, Y = yoursAt(i, pa || 1, pd || 0);
             const unit = (J + B / 2) * H / Y, min = margin * unit, cap = CAP_RATIO * J;
-            return { H, Y, unit, min, cap };
+            return { H, H100, Y, unit, min, cap };
         };
         const first = need(1);
         const startIn = pos(o.start, null);
@@ -192,7 +272,8 @@
             const lj = killed(send, J);
             const lb = Math.min(M.BUNK_CAP * B, M.BUNK_K * send);
             const lz = basesK * Z;
-            const la = M.LOSS_C * Math.pow(send, M.LOSS_N) * Math.pow(J + B / 2, M.LOSS_J) * Math.pow(n.H / n.Y, M.LOSS_R);
+            const la = M.LOSS_C * Math.pow(send, M.LOSS_N) * Math.pow(J + B / 2, M.LOSS_J) * Math.pow(n.H100 / n.Y, M.LOSS_R)
+                * Math.pow(rH, K.NAL.RH_EXP);
             const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz, A = M.PR_JET * la;
             const xp = xpRaid({ D, A, pa, pd, war, mozek: o.mozek, line: o.line, rankPen });
             const share = army > 0 ? send / army : null;
@@ -249,8 +330,10 @@
         const stop = stopAt(rows, lambda);
         return {
             rows, stop, best, lead, lambda, net: netAt(rows, stop, lambda),
-            start, startShort: startIn !== null && startIn < first.min,
-            first, CAP_RATIO, readinessKnown: army0 !== null,
+            start, startShort: startIn !== null && startIn < first.min, rH: rH * 100,
+            first, CAP_RATIO, readinessKnown: army0 !== null, army: army0,
+            // the army raised to your jets + mechs + tanks of the round form, and the drop with it (null when not)
+            armyRaised: army0 !== null && army0 > pos(o.army, 0) + 1e-9 ? { from: pos(o.army, 0), to: army0, drop: dropIn, dropTo: drop } : null,
             roboGenClash: !!o.robo && (gens.nacionalista || gens.osvoboditel),
         };
     }
@@ -274,31 +357,75 @@
      * one bar: lambda = cutoff × the best XP per turn over the first 3 raids of
      * any size (one raid alone swings with the re-ready).
      * Then totals compare: more jets pay only if the extra XP comes at
-     * lambda per turn or better. The best size wins, unless the form names a
-     * start (then that plan, with the best size beside it). */
+     * lambda per turn or better. Each size's net is averaged with the sizes
+     * within ±0,03× his strength (NEAR_WIN, at least the grid's neighbours;
+     * netAvg): the net of neighbouring sizes wobbles by a few tenths of a %
+     * (where raids reach his cap, where the round stops), and a review found
+     * the size jumping 1,2× → 1,42× → 1,2× on single sizes at 99,0 % of the
+     * best. Sizes whose average is within 1 % of the best average (NEAR) are
+     * as good as equal (the laws are not that exact): the smallest of them is
+     * the plan, unless the form names a start (then that plan, with the
+     * recommended size beside it). The choice is made on a fine grid (0,01×
+     * his strength, at most 150 sizes); the sizes shown (sweep) are ~10 from
+     * the minimum to his cap and the recommended one.
+     * near: the sizes within 1 % (lo … hi, as multiples of his strength; gap:
+     * not every size between them), top: the size with the most net (any of
+     * the grid), topAvg: the one with the best average, lim: the least
+     * average within 1 %, minDef: how much the minimum's own net falls short
+     * of top's (0 when its average is within 1 %, 1 when it does not pay a
+     * raid), win: the averaging window. */
+    const NEAR = 0.01, NEAR_WIN = 0.03;
     function planBest(o) {
         const opt = Object.assign({}, o, { start: '', lambda: '' });
         const lo = planRound(opt);
-        if (!lo || !lo.rows.length || lo.rows[0].xp === null) return lo && { plan: planRound(o), run: planRound(Object.assign({}, o, { whole: true })), sweep: [], bestIdx: -1, lambda: null };
+        if (!lo || !lo.rows.length || lo.rows[0].xp === null) return lo && { plan: planRound(o), run: planRound(Object.assign({}, o, { whole: true })), sweep: [], bestIdx: -1, lambda: null, near: null };
         const unit = lo.first.unit, minR = lo.first.min / unit, capR = lo.first.cap / unit;
-        const ratios = [minR];
+        const ratios = [minR], fine = [];
+        const df = capR > minR ? Math.max(0.01, (capR - minR) / 150) : 0;
         if (capR > minR) {
-            const step = Math.max(0.05, (capR - minR) / 10);
+            const step = Math.max(0.05, (capR - minR) / 9);
             for (let x = minR + step; x < capR - 0.01; x += step) ratios.push(x);
             ratios.push(capR);
+            for (let x = minR + df; x < capR - 1e-9; x += df) fine.push(x);
         }
-        const sweep = ratios.map(x => planRound(Object.assign({}, opt, { start: x * unit })));
+        const at = x => Object.assign(planRound(Object.assign({}, opt, { start: x * unit })), { ratio: x });
+        const shown = ratios.map(at), grid = fine.map(at);
         const own = pos(o.start, null) !== null ? planRound(Object.assign({}, o, { lambda: '' })) : null;
-        const all = own ? sweep.concat([own]) : sweep;
+        const all = shown.concat(grid, own ? [own] : []);
         const lambda = (pos(o.cutoff, 80) / 100) * Math.max(...all.map(p => p.lead));
         all.forEach(p => { p.lambda = lambda; p.stop = stopAt(p.rows, lambda); p.net = netAt(p.rows, p.stop, lambda); });
-        let bestIdx = 0;
-        sweep.forEach((p, k) => { if (p.net > sweep[bestIdx].net) bestIdx = k; });
-        const plan = own || sweep[bestIdx];
+        // every size of the grid and the shown ones, smallest first; each net averaged with its neighbours
+        const cands = shown.concat(grid).sort((a, b) => a.start - b.start);
+        const win = Math.max(NEAR_WIN, 1.5 * df);
+        // (a start of your own: averaged with the grid sizes around it)
+        const avgAt = (x, self) => {
+            let sum = self ? self.net : 0, k = self ? 1 : 0;
+            cands.forEach(p => { if (Math.abs(p.ratio - x) <= win + 1e-9) { sum += p.net; k++; } });
+            return sum / k;
+        };
+        cands.forEach(q => { q.netAvg = avgAt(q.ratio); });
+        if (own) { own.ratio = own.start / unit; own.netAvg = avgAt(own.ratio, own); }
+        const top = cands.reduce((a, q) => (q.net > a.net + 1e-9 ? q : a));
+        const topAvg = cands.reduce((a, q) => (q.netAvg > a.netAvg + 1e-9 ? q : a));
+        const lim = topAvg.netAvg - NEAR * Math.abs(topAvg.netAvg) - 1e-9;
+        const ri = cands.findIndex(q => q.netAvg >= lim), rec = cands[ri];
+        let hi = ri;
+        cands.forEach((q, k) => { if (q.netAvg >= lim) hi = k; });
+        // (minDef: the minimum's own net against the size with the most, both in the sizes table; 1 when the minimum
+        // does not pay a raid. The recheck: its one-sided average said "o 100,0 % hůř" where the table said "nevyplatí se")
+        const near = { lo: rec.ratio, hi: cands[hi].ratio, top, topAvg, lim, count: cands.filter(q => q.netAvg >= lim).length,
+            gap: cands.slice(ri, hi + 1).some(q => q.netAvg < lim), step: df, win,
+            minDef: ri > 0 && top.net > 0 ? 1 - (cands[0].stop > 0 ? Math.max(0, cands[0].net) : 0) / top.net : 0 };
+        // the table: the shown sizes and the recommended one
+        const sweep = shown.includes(rec) ? shown : shown.concat([rec]).sort((a, b) => a.start - b.start);
+        const bestIdx = sweep.indexOf(rec);
+        const plan = own || rec;
         // the chosen plan as a real run: whole turns, stopped where the averages said
+        // (a start of yours below the minimum: the run starts at the minimum, and says so)
         const run = planRound(Object.assign({}, o, { start: plan.start, whole: true, lambda }));
         run.stop = Math.min(plan.stop, run.rows.length); run.net = netAt(run.rows, run.stop, lambda);
-        return { plan, run, own: !!own, sweep, bestIdx, lambda };
+        run.startShort = plan.startShort;
+        return { plan, run, own: !!own, sweep, bestIdx, lambda, near, cands };
     }
 
     /* ------------------------------------------------------ the combined round
@@ -307,10 +434,11 @@
      * orders: týl (tanks against tanks), noční tažení (mechs against mechs) and
      * taktický nálet (jets against jets + ½ bunkers). analyza/README.md "A
      * whole round" has the evidence; in short:
-     *   - his strength = H100 × his readiness/100. H100 = 1 + his tactical
-     *     defence (the calculator reads it at readiness 100), decayed by his
-     *     bases and spokojenost as in planRound. Yours = (1 + bonus) × general
-     *     × Robokracie 1.2 (noční and nálet only, not týl).
+     *   - his multiplier = H100 × his readiness/100 (help 6.2.4). H100 = 1 +
+     *     his tactical defence (the calculator reads it at readiness 100),
+     *     decayed by his bases and spokojenost as in planRound. Yours = (1 +
+     *     bonus) × general × Robokracie 1.2 (noční and nálet only, not týl;
+     *     help 5.3). His strength in units = his units × his ÷ yours.
      *   - týl: wins when ρ = sent × yours ÷ (his tanks × his) ≥ 1 (#152 failed
      *     at 0.76 and 0.98); you lose 8 % of the tanks sent (confirmed); he
      *     loses κ × your loss × 100/his readiness, κ = 0.386 × yours ÷ H100 ×
@@ -325,12 +453,18 @@
      *     12 %, mechs 4 % (confirmed); XP: preset noční.
      *   - nálet: planRound's laws (bases 10 % when not fortified); your jets
      *     lost × (his readiness/100)^0.9 (one event, #152).
-     *   - turns: as planRound, with readiness dropping by drop × 10 × sent ×
-     *     weight ÷ army (jet 1, tank 1, mech 1/3 ASSUMED; the army grows by
-     *     production minus losses, as in planRound) and one production pool
+     *   - turns: as planRound, with readiness dropping by drop × 10 × sent ÷
+     *     army, every unit counting 1 (the user; help 6.2.4: the more of the
+     *     army attacks, the more it drops), the army being all your units with
+     *     bunkers (at least your jets + mechs + tanks of the form, the drop
+     *     then raised in proportion: dropFor) and growing by production minus
+     *     losses, as in planRound; and one production pool
      *     rebuilding every unit (jets, mechs 1 600, tanks 862 per turn),
-     *     banked in turns. Plans are chosen in whole turns, as played.
-     *   - he plays no turns during the round (.ghost: none in 9 rounds).
+     *     banked in turns (bankAcross false: each attack type keeps its own
+     *     bank). Plans are chosen in whole turns, as played.
+     *   - he plays no turns during the round (.ghost: none in his 6 nálet
+     *     rounds; #49 and #152: none in 3 more).
+     *   - your attack general: the nálet form's econFrom counts nálety only.
      */
     const K = {
         MIN_SEND: 200,
@@ -348,8 +482,14 @@
         // their caps, recomputed each raid (not a multiple of his mechs, so it
         // stays when he has almost none); the held multiples stop there too
         POL: { T: ['min', 'all'], N: [1.2, 1.5, 2, 3, 'sat', 'all'], A: [1.2, 1.4, 1.7, 2, 2.5] },
-        MY_J: 80000, PROD_M: 1600, PROD_T: 862, W_MECH: 1 / 3, W_TANK: 1,
+        MY_J: 80000, PROD_M: 1600, PROD_T: 862,
+        // the page waits while it plans: the search with the other setting of "Výroba během útoků jde do zásoby i pro
+        // další typ útoku" (about as long as the round's own) runs only when the whole plan stays within this many ms
+        BUDGET_MS: 1200,
     };
+    // the nálet planner's raids (by the round's laws) stand for the nálet alone within this many turns' worth of the best
+    // nálet alone (whole turns move two plans' totals apart by up to a turn or two: the planner's own help says so)
+    const PIN_TOL = 1.5;
     const TYPES = ['T', 'N', 'A'];
     const BIT = { T: 1, N: 2, A: 4 };
     const TIDX = { T: 0, N: 1, A: 2 };
@@ -359,7 +499,6 @@
         { key: 'NA', bits: 6 }, { key: 'TNA', bits: 7 }, { key: 'T', bits: 1 },
     ];
     const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
-    const nonNeg = (v, d) => { const n = num(v); return n >= 0 ? n : d; };
     const finite = v => Number.isFinite(num(v));
 
     /* The round's constants (c) and his and your state before the first raid
@@ -379,41 +518,50 @@
             basesA: fortified ? M.BASES : M.BASES_OPEN, basesN: fortified ? K.NOC.SZ / 2 : K.NOC.SZ,
             base, baseR: base * (o.robo ? M.ROBO : 1),
             gens: { strateg: !!o.strateg, nacionalista: !!o.nacionalista, osvoboditel: !!o.osvoboditel },
+            // the nálet form's "no attack general from raid N": its raid N is the round's N-th nálet
             genLevel: o.genLevel, econFrom: pos(o.econFrom, Infinity),
             war: pos(o.war, 1), mozek: !!o.mozek, line: !!o.line, rankPen: rankPenalty(o.yourRank, o.hisRank),
             prod: pos(o.prod, 1150), prodM: pos(o.prodM, K.PROD_M), prodT: pos(o.prodT, K.PROD_T),
-            army: pos(o.army, null), drop: pos(o.drop, 4.5),
+            army: null, armyIn: pos(o.army, null), drop: pos(o.drop, 4.5),
             dotace: ['always', 'never'].includes(o.dotace) ? o.dotace : 'from90', target: pos(o.target, 98),
-            wMech: nonNeg(o.wMech, K.W_MECH), wTank: nonNeg(o.wTank, K.W_TANK),
             // the turn limit in whole turns, as the round is played (at least 1: 0.5 is not "0 turns")
             margin: pos(o.margin, 1.2), cutoff: pos(o.cutoff, 80) / 100, maxTurns: Math.max(1, Math.floor(pos(o.maxTurns, Infinity))),
             myJ: o.myJ === undefined ? K.MY_J : pos(o.myJ, 0), myM: pos(o.myM, 0), myT: pos(o.myT, 0),
+            // production made beyond the losses during one type's raids also rebuilds another type's (the round form's checkbox)
+            bankAcross: flag(o.bankAcross, true),
             known,
         };
         c.can = { T: known.T && c.myT > 0, N: known.M && known.X && c.myM > 0, A: known.J && c.myJ > 0 };
         c.have = { T: c.myT, N: c.myM, A: c.myJ };
+        // the whole army for the readiness drop: at least your jets, mechs and tanks of the form,
+        // the drop raised with it (dropFor: it was measured with the army as entered)
+        c.units = c.myJ + c.myM + c.myT;
+        c.army = c.armyIn === null ? null : Math.max(c.armyIn, c.units);
+        c.dropIn = c.drop; c.drop = dropFor(c.dropIn, c.armyIn, c.army);
         const s = {
             J: known.J ? num(o.J) : 0, B: pos(o.B, 0), Z: Z0, S: S0 === null ? 100 : S0,
             T: known.T ? num(o.T) : 0, M: known.M ? num(o.M) : 0, X: known.X ? num(o.X) : 0,
             rH: Math.min(100, pos(o.rH0, 100)), pd: pos(o.pd, 0), pa: pos(o.pa, 0),
             r: Math.min(100, pos(o.r0, 100)), army: c.army || 0,
-            bank: 0, xp: 0, turns: 0, raids: 0, kT: 0, start: 0, held: 0,
+            bank: 0, xp: 0, turns: 0, raids: 0, kT: 0, kA: 0, start: 0, held: 0,
             lostJ: 0, lostM: 0, lostT: 0, fails: 0,
         };
         return { c, s };
     }
     const cloneState = s => ({
         J: s.J, B: s.B, Z: s.Z, S: s.S, T: s.T, M: s.M, X: s.X, rH: s.rH, pd: s.pd, pa: s.pa,
-        r: s.r, army: s.army, bank: s.bank, xp: s.xp, turns: s.turns, raids: s.raids, kT: s.kT, start: s.start, held: s.held,
+        r: s.r, army: s.army, bank: s.bank, xp: s.xp, turns: s.turns, raids: s.raids, kT: s.kT, kA: s.kA, start: s.start, held: s.held,
         lostJ: s.lostJ, lostM: s.lostM, lostT: s.lostT, fails: s.fails,
     });
 
     /* His multiplier at readiness 100, at his current bases and spokojenost. */
     const hisH100 = (c, s) => c.H0 * (1 + c.w + basesEffect(s.Z, c.land)) / c.den
         * (c.S0 === null ? 1 : spokF(s.S) / c.spok0);
-    /* Yours in this raid: Robokracie for noční and nálet, no attack general from econFrom. */
+    /* Yours in this raid: Robokracie for noční and nálet; no attack general
+     * from the econFrom-th nálet on (týl and noční keep it). */
+    const econAt = (c, s, type) => type === 'A' && s.kA + 1 >= c.econFrom;
     const ourY = (c, s, type) => (type === 'T' ? c.base : c.baseR)
-        * (s.raids + 1 >= c.econFrom ? 1 : generalMul(c.gens, c.genLevel, s.pa || 1, s.pd || 0));
+        * (econAt(c, s, type) ? 1 : generalMul(c.gens, c.genLevel, s.pa || 1, s.pd || 0));
     /* His readiness lost in one won týl: 100 → 91, 84, 79, 75, 72, 70, 69, 68. */
     const tylDrop = r => r <= K.DROP.FLOOR ? 0
         : Math.min(K.DROP.CAP, Math.ceil(K.DROP.K * (r - K.DROP.FLOOR) - 1e-9), r - K.DROP.FLOOR);
@@ -430,10 +578,22 @@
         return c.margin * ((s.J + s.B / 2) * H / ourY(c, s, 'A'));
     }
 
+    /* What the search needs of a raid (bare: a search plays over a million
+     * raids, so it makes no rows): one shared object, filled by the raids
+     * below and read by raidTurns before the next raid. */
+    const BARE = { type: 'A', send: 0, lost: 0, xp: null, A: 0 };
+    const bareRow = (type, send, lost, xp, A) => { BARE.type = type; BARE.send = send; BARE.lost = lost; BARE.xp = xp; BARE.A = A; return BARE; };
+    /* The k-th týl's drift 0.99^(k−1), and your nálet loss factor at his
+     * readiness (it changes only with a týl), kept as computed. */
+    const DRIFT = [];
+    const driftAt = k => (DRIFT[k] !== undefined ? DRIFT[k] : (DRIFT[k] = Math.pow(K.TYL.DRIFT, k - 1)));
+    let rhKey = NaN, rhVal = 1;
+    const rhLoss = rH => { if (rH !== rhKey) { rhKey = rH; rhVal = Math.pow(rH / 100, K.NAL.RH_EXP); } return rhVal; };
+
     /* One týl. pol: 'min' (margin × his strength, recomputed every raid),
      * 'all' (every tank) or { send } (a given send, tests). Returns the raid
      * and moves s on; null when you have fewer tanks than the minimum. */
-    function raidTyl(c, s, pol) {
+    function raidTyl(c, s, pol, bare) {
         const H100 = hisH100(c, s), H = H100 * (s.rH / 100), Y = ourY(c, s, 'T');
         const unit = s.T >= 1 ? s.T * H / Y : 0, min = Math.max(K.MIN_SEND, c.margin * unit);
         const fixed = isFixed(pol);
@@ -441,16 +601,16 @@
         if (!(send > 0) || (!fixed && !(c.myT >= min - 1e-6))) return null;
         // a send of exactly his strength (margin 1) comes out as ρ 0.9999999999999999
         const rho = s.T >= 1 ? send * Y / (s.T * H) : Infinity, ok = rho >= K.TYL.RHO - 1e-9;
-        const k = s.kT + 1, dr = Math.pow(K.TYL.DRIFT, k - 1);
+        const k = s.kT + 1, dr = driftAt(k);
         const lost = K.TYL.LOSS * send;
         const kappa = K.TYL.CT * Y / H100 * dr;
         const kt = Math.min(K.TYL.CAP * s.T, kappa * lost * 100 / s.rH);
         const drop = ok ? tylDrop(s.rH) : 0;
         const D = K.TYL.PR * kt, A = K.TYL.PR * lost;
-        const x = xpOf(c, D, A, s, K.TYL.XP, !ok);
-        const row = {
+        const x = xpOf(c, D, A, s, K.TYL.XP, !ok), xp = x === null ? null : x * dr;
+        const row = bare ? bareRow('T', send, lost, xp, A) : {
             type: 'T', k, send, rho, ok, unit, min, his: s.T, rH: s.rH, H, H100, Y, kappa,
-            kt, drop, lost, D, A, xp: x === null ? null : x * dr,
+            kt, drop, lost, D, A, xp,
             i: 0, block: 0, rBefore: 0, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
             byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
@@ -470,7 +630,7 @@
      * 'all' (every mech); or { send }. A multiple that asks for as many mechs
      * as you have is 'all', not a plan of its own; 'sat' is not (it is
      * recomputed, so it falls below your mechs later). */
-    function raidNocni(c, s, pol, first) {
+    function raidNocni(c, s, pol, first, bare) {
         const H100 = hisH100(c, s), H = H100 * (s.rH / 100), Y = ourY(c, s, 'N');
         const u = H * c.h6 / Y, unit = s.M * u, min = Math.max(K.MIN_SEND, c.margin * unit);
         const fixed = isFixed(pol), sat = nocniSat(s, u);
@@ -487,10 +647,10 @@
         const kf = Math.min(K.NOC.SF * s.J, K.NOC.WF * k), kz = c.basesN * s.Z, km = K.NOC.SM * s.M;
         const lost = K.NOC.CN * send * u;
         const D = K.NOC.PR_X * kx + K.NOC.PR_T * kt + K.NOC.PR_J * kf + K.NOC.PR_Z * kz + K.NOC.PR_M * km;
-        const A = K.NOC.PR_M * lost;
-        const row = {
+        const A = K.NOC.PR_M * lost, xp = xpOf(c, D, A, s, K.NOC.XP, false);
+        const row = bare ? bareRow('N', send, lost, xp, A) : {
             type: 'N', send, rho: unit > 0 ? send / unit : Infinity, ok: true, unit, min, u, sat, his: s.M, rH: s.rH,
-            H, H100, Y, k, kx, kt, kf, kz, km, lost, D, A, xp: xpOf(c, D, A, s, K.NOC.XP, false),
+            H, H100, Y, k, kx, kt, kf, kz, km, lost, D, A, xp,
             i: 0, block: 0, rBefore: 0, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
             byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
@@ -502,7 +662,7 @@
     /* One nálet, by planRound's laws. pol: a multiple of his strength at the
      * block's first raid, 'cap' (his 16 % cap) or 'all' (every jet), held
      * while above the minimum and under his cap; or { send }. */
-    function raidNalet(c, s, pol, first) {
+    function raidNalet(c, s, pol, first, bare) {
         if (!(s.J >= 1)) return null;
         const H100 = hisH100(c, s), H = H100 * (s.rH / 100), Y = ourY(c, s, 'A');
         const unit = (s.J + s.B / 2) * H / Y, min = c.margin * unit, cap = CAP_RATIO * s.J;
@@ -518,17 +678,17 @@
         const lb = Math.min(M.BUNK_CAP * s.B, M.BUNK_K * send);
         const lz = c.basesA * s.Z;
         const lost = M.LOSS_C * Math.pow(send, M.LOSS_N) * Math.pow(s.J + s.B / 2, M.LOSS_J)
-            * Math.pow(H100 / Y, M.LOSS_R) * Math.pow(s.rH / 100, K.NAL.RH_EXP);
-        const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz, A = M.PR_JET * lost;
-        const row = {
-            type: 'A', send, rho: send / unit, ok: true, unit, min, cap, his: s.J, hisB: s.B, rH: s.rH,
-            H, H100, Y, lj, lb, lz, lost, D, A, xp: xpOf(c, D, A, s, K.NAL.XP, false), atCap: send >= cap * 0.999,
+            * Math.pow(H100 / Y, M.LOSS_R) * rhLoss(s.rH);
+        const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz, A = M.PR_JET * lost, xp = xpOf(c, D, A, s, K.NAL.XP, false);
+        const row = bare ? bareRow('A', send, lost, xp, A) : {
+            type: 'A', k: s.kA + 1, send, rho: send / unit, ok: true, unit, min, cap, his: s.J, hisB: s.B, rH: s.rH,
+            H, H100, Y, lj, lb, lz, lost, D, A, xp, atCap: send >= cap * 0.999, econ: econAt(c, s, 'A'),
             i: 0, block: 0, rBefore: 0, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
             byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.J -= lj; s.B -= lb; s.Z -= lz; if (s.S > M.SPOK_FLOOR) s.S -= M.SPOK * (s.S - M.SPOK_FLOOR);
         if (s.pd) s.pd -= D;
-        s.lostJ += lost;
+        s.lostJ += lost; s.kA++;
         return row;
     }
 
@@ -539,17 +699,17 @@
      * grows by what the raid's turns make minus what it lost (planRound: the
      * share sent, and so the readiness drop, falls as it grows). whole: whole
      * turns, as a real run is played (the planner chooses in these);
-     * otherwise fractions of a turn. Moves s on. */
+     * otherwise fractions of a turn. Moves s on (the search's bare raid: only
+     * s). */
     function raidTurns(c, s, row, whole) {
         const t = row.type;
-        const weight = t === 'A' ? 1 : t === 'T' ? c.wTank : c.wMech;
         const prodU = t === 'A' ? c.prod : t === 'T' ? c.prodT : c.prodM;
         const army = s.army > 0 ? s.army : 0;
         let readyTurns = 5, share = null, rAfter = null, r = s.r;
         if (army) {
-            share = row.send * weight / army;
+            share = row.send / army;
             rAfter = Math.max(M.READY_FLOOR, s.r - c.drop * share * 10);
-            const rr = (whole ? reReady : reReadyFrac)(rAfter, c.target, c.dotace);
+            const rr = whole ? reReady(rAfter, c.target, c.dotace) : reReadyFrac(rAfter, c.target, c.dotace);
             readyTurns = rr.turns; r = rr.r;
         }
         const lossTurns = row.lost / prodU;
@@ -563,26 +723,37 @@
             }
             s.army = Math.max(1, army + prodU * cost - row.lost);
         }
-        row.rBefore = s.r; s.r = r; row.army = army;
+        const rBefore = s.r;
+        s.r = r;
         if (s.pa) s.pa += t === 'A' ? M.PR_JET * (c.prod * cost - row.lost) : M.PR_JET * c.prod * cost - row.A;
         s.xp += row.xp || 0; s.turns += cost; s.raids++;
+        if (row === BARE) return row;
+        row.rBefore = rBefore; row.army = army;
         row.i = s.raids; row.share = share; row.rAfter = rAfter; row.readyTurns = readyTurns;
         row.lossTurns = lossTurns; row.cost = cost; row.byLoss = lossT > 2 + readyTurns; row.bank = bank;
         row.xpPerTurn = row.xp !== null ? row.xp / cost : null; row.cumXp = s.xp; row.cumT = s.turns;
         return row;
     }
 
-    /* One raid of a type and its turns; null when it is not possible. */
-    function stepRound(c, s, type, pol, first, whole) {
-        const row = type === 'T' ? raidTyl(c, s, pol) : type === 'N' ? raidNocni(c, s, pol, first) : raidNalet(c, s, pol, first);
+    /* One raid of a type and its turns; null when it is not possible (bare:
+     * the search's, no row; what it returns is overwritten by the next). */
+    function stepRound(c, s, type, pol, first, whole, bare) {
+        const row = type === 'T' ? raidTyl(c, s, pol, bare) : type === 'N' ? raidNocni(c, s, pol, first, bare) : raidNalet(c, s, pol, first, bare);
         return row && raidTurns(c, s, row, whole);
     }
 
     /* A plan played from s0: blocks [{ type, pol, n }] in order. A block stops
-     * early when its next raid is not possible. */
+     * early when its next raid is not possible. Without c.bankAcross each
+     * attack type keeps its own production bank: it is put aside when the
+     * type changes and back when the type returns (a týl split's second
+     * nálet block gets what the first one banked; a review: it lost it). */
     function replayRound(c, s0, blocks, whole) {
-        const s = cloneState(s0), rows = [];
+        const s = cloneState(s0), rows = [], banks = {};
         blocks.forEach((b, bi) => {
+            if (!c.bankAcross && bi > 0 && blocks[bi - 1].type !== b.type) {
+                banks[blocks[bi - 1].type] = s.bank;
+                s.bank = banks[b.type] || 0;
+            }
             for (let k = 0; k < b.n; k++) {
                 const row = stepRound(c, s, b.type, b.pol, k === 0, whole);
                 if (!row) break;
@@ -600,9 +771,13 @@
      * longer versions). Also the least send of each type at every state a
      * block of it could start from. */
     /* The plans found: XP, turns, raids, family and code in typed arrays (a
-     * search can find a million). */
+     * search can find a million), and room for their nets (storeNets). The extra
+     * searches of one planCombined take the arrays its main search is done
+     * with (spare): they need not grow them again. */
+    let spare = null;
     function planStore() {
-        const P = { n: 0, size: 1 << 12 };
+        if (spare) { const Q = spare; spare = null; Q.n = 0; return Q; }
+        const P = { n: 0, size: 1 << 12, net: null };
         const KEYS = ['xp', 't', 'raids', 'fam', 'code'];
         KEYS.forEach(k => { P[k] = new (k === 'raids' || k === 'fam' ? Uint8Array : Float64Array)(P.size); });
         P.push = (xp, t, raids, fam, code) => {
@@ -616,7 +791,57 @@
         };
         return P;
     }
+    /* Over every plan of a store, in small functions of their own (they run
+     * optimized; inside planCombined a pass over a million plans took up to
+     * 5× longer): whether any plan has týl or noční; the plan with q's raids,
+     * XP and turns (−1: none); the best XP per turn of every plan, of those
+     * with ≥ 3 raids, and of nálety alone with ≥ 3 raids (skip: the nálet
+     * planner's own run); every plan's net at the bar (kept in the store). */
+    function storeOthers(P) {
+        for (let i = 0; i < P.n; i++) if (P.fam[i] !== BIT.A) return true;
+        return false;
+    }
+    function storeFind(P, q) {
+        const fam = P.fam, raids = P.raids, t = P.t, xp = P.xp;
+        for (let i = 0; i < P.n; i++) {
+            if (fam[i] === BIT.A && raids[i] === q.n && Math.abs(t[i] - q.turns) < 1e-6 && Math.abs(xp[i] - q.xp) <= 1e-6 * q.xp) return i;
+        }
+        return -1;
+    }
+    function storeRates(P, skip) {
+        const fam = P.fam, raids = P.raids, t = P.t, xp = P.xp;
+        let rate3 = 0, rateAny = 0, rateA3 = 0;
+        for (let i = 0; i < P.n; i++) {
+            if (i === skip) continue;
+            const r = xp[i] / t[i];
+            if (r > rateAny) rateAny = r;
+            if (raids[i] >= 3 && r > rate3) rate3 = r;
+            if (fam[i] === BIT.A && raids[i] >= 3 && r > rateA3) rateA3 = r;
+        }
+        return [rate3, rateAny, rateA3];
+    }
+    /* the most net of the live plans; the live plans netting at least lim, but skip */
+    function storeTop(P, net, live) {
+        let top = -Infinity;
+        for (let i = 0; i < P.n; i++) if (live(i) && net[i] > top) top = net[i];
+        return top;
+    }
+    function storeAbove(P, net, lim, skip, live) {
+        const out = [];
+        for (let i = 0; i < P.n; i++) {
+            if (i === skip || !live(i) || net[i] < lim) continue;
+            out.push(i);
+        }
+        return out;
+    }
+    function storeNets(P, lambda) {
+        if (!P.net || P.net.length < P.n) P.net = new Float64Array(P.size);
+        const net = P.net, t = P.t, xp = P.xp;
+        for (let i = 0; i < P.n; i++) net[i] = xp[i] - lambda * t[i];
+        return net;
+    }
 
+    const EVERY = () => true;   // every plan (choose skips the call)
     const lowTable = () => Array.from({ length: 8 }, () => ({ T: Infinity, N: Infinity, A: Infinity }));
     function searchRound(c, s0, pols) {
         const P = planStore();
@@ -654,11 +879,14 @@
                         seen.push(eff);
                     }
                     const s = cloneState(from);
-                    for (let n = 1; n <= K.MAX[t]; n++) {
-                        if (!stepRound(c, s, t, pol, n === 1, true)) break;
+                    // a new block is a new type: without bankAcross the bank starts empty
+                    if (!c.bankAcross) s.bank = 0;
+                    const maxN = K.MAX[t], tc = (TIDX[t] + 1) * 512 + pi * 32;
+                    for (let n = 1; n <= maxN; n++) {
+                        if (!stepRound(c, s, t, pol, n === 1, true, true)) break;
                         if (s.turns > c.maxTurns + 1e-9) break;
                         used[t] = true;
-                        const cd = code + mult * ((TIDX[t] + 1) * 512 + pi * 32 + n);
+                        const cd = code + mult * (tc + n);
                         P.push(s.xp, s.turns, s.raids, f2, cd);
                         if (!last) grow(s, f2, cd, mult * 2048);
                     }
@@ -677,37 +905,158 @@
         return blocks;
     };
 
-    /* The nálet alone as the nálet planner (planBest) plans it: its run, up to
-     * its stop, so both planners show the same raids, XP and turns. why when
-     * the round cannot use it: 'rH' (the nálet planner has no readiness of
-     * his), 'myJ' (it sends more jets than you have), 'zero' (not even its
-     * first raid pays), 'turns' (only the first k raids fit the turn limit;
-     * plan then has those). planCombined then keeps it only while it nets
-     * within a near-tie of the best nálet-only plan in whole turns, or no
-     * nálet-only plan pays (pinned). */
+    /* The nálet alone as the nálet planner (planBest) plans it: its run up to
+     * its stop (n raids). why: 'myJ' (it sends more jets than you have), 'zero'
+     * (not even its first raid pays); then neither below. own: that run in the
+     * planner's own numbers (planRound, whole turns), the raids that fit the
+     * turn limit by its count (cut: fewer than n); planCombined shows it as it
+     * is when only nálet is possible. same: the same sends played by the
+     * round's laws (raidTurns), the raids that fit the turn limit by the
+     * round's count (cut), more: the planner's later raids by those laws;
+     * null when one of the sends is not possible by them (step: which raid).
+     * planRound plays the turns until the next raid (the re-ready, or the jets
+     * for the next send), the round each raid's cost (the re-ready, or the
+     * turns that rebuild its losses), and both grow your army, readiness and
+     * prestiž by those: where a raid is loss-bound and the next send smaller,
+     * the planner plays fewer turns than it counts (the rest of the rebuild
+     * later), so its readiness recovers less and your prestiž grows less (more
+     * XP a raid); the same sends come out apart (1 979 random inputs, 8.12):
+     * by the round's laws less XP in 1 085, more in 52 (the planner waits for
+     * a bigger send: the economic general), fewer turns in 210, more in 8;
+     * under 1 % XP in two thirds, with fewer than 10 raids under 2 % in 9 of
+     * 10, with 10 or more ~3 % in the median and over 10 % in a tenth, at most
+     * ~29 % and 11 turns. With týl or noční possible the round uses only
+     * same (one accounting). ownAt(j): the planner's own totals after its j-th
+     * raid (gap: the turns it plays before its j-th raid less those it counts
+     * for the raids before it). */
     function naletPlan(c, s0, nb, ratio, pols) {
         if (!nb || ratio === null || !nb.run || !nb.run.rows.length || nb.run.rows[0].xp === null) return null;
         const n = nb.run.stop, rows = nb.run.rows.slice(0, n);
-        const out = { n, maxSend: Math.max(nb.run.rows[0].send, ...rows.map(r => r.send)), plan: null, why: null };
-        if (s0.rH < 100 - 1e-9) { out.why = 'rH'; return out; }
+        const R = nb.run.rows;
+        const out = { n, maxSend: Math.max(R[0].send, ...rows.map(r => r.send)), pi: Math.max(0, pols.A.indexOf(ratio)),
+            why: null, own: null, same: null, step: null,
+            ownAt: j => ({ xp: R[j - 1].cumXp, turns: R[j - 1].cumT, gap: j > 1 ? R[j - 2].cumPlayed - R[j - 2].cumT : 0 }) };
         if (out.maxSend > c.myJ + 1e-6) { out.why = 'myJ'; return out; }
         if (n === 0) { out.why = 'zero'; return out; }
         let k = n;
         while (k > 0 && rows[k - 1].cumT > c.maxTurns + 1e-9) k--;
-        if (k < n) out.why = 'turns';
         if (k > 0) {
-            // planRound's rows as the round's (his readiness stays 100 % without a týl)
+            // planRound's rows as the round's (his readiness stays at its start without a týl)
             const rr = rows.slice(0, k).map(r => ({
-                type: 'A', i: r.i, block: 0, send: r.send, rho: r.strength, ok: true, unit: r.unit, min: r.min, cap: r.cap,
-                his: r.J, hisB: r.B, rH: 100, H: r.H, Y: r.Y, lj: r.lj, lb: r.lb, lz: r.lz, lost: r.la, D: null, A: null,
-                xp: r.xp, atCap: r.atCap, rBefore: r.rBefore, rAfter: r.rAfter, share: r.share,
+                type: 'A', k: r.i, i: r.i, block: 0, send: r.send, rho: r.strength, ok: true, unit: r.unit, min: r.min, cap: r.cap,
+                his: r.J, hisB: r.B, rH: s0.rH, H: r.H, Y: r.Y, lj: r.lj, lb: r.lb, lz: r.lz, lost: r.la, D: null, A: null,
+                xp: r.xp, atCap: r.atCap, econ: r.econ, rBefore: r.rBefore, rAfter: r.rAfter, share: r.share,
                 army: r.share > 0 ? r.send / r.share : 0, readyTurns: r.readyTurns, lossTurns: r.la / c.prod, cost: r.cost,
                 byLoss: r.byLoss, bank: r.bank / c.prod, xpPerTurn: r.xpPerTurn, cumXp: r.cumXp, cumT: r.cumT,
             }));
             const last = rr[k - 1];
-            out.plan = { pi: pols.A.indexOf(ratio), n: k, xp: last.cumXp, turns: last.cumT,
-                run: { rows: rr, xp: last.cumXp, turns: last.cumT, raids: k, rate: last.cumXp / last.cumT } };
+            out.own = { n: k, cut: k < n, xp: last.cumXp, turns: last.cumT, run: { rows: rr, xp: last.cumXp, turns: last.cumT, raids: k, rate: last.cumXp / last.cumT } };
         }
+        // the same sends by the round's laws, every raid of the planner's run (those past its stop: "keep going")
+        const rp = replayRound(c, s0, nb.run.rows.map(r => ({ type: 'A', pol: { send: r.send }, n: 1 })), true);
+        rp.rows.forEach(r => { r.block = 0; });
+        if (rp.rows.length < n) { out.step = rp.rows.length + 1; return out; }
+        let j = n;
+        while (j > 0 && rp.rows[j - 1].cumT > c.maxTurns + 1e-9) j--;
+        if (j > 0 && rp.rows[j - 1].cumXp > 0) {
+            const sr = rp.rows.slice(0, j), last = sr[j - 1];
+            out.same = { n: j, cut: j < n, xp: last.cumXp, turns: last.cumT, more: rp.rows.slice(j),
+                run: { rows: sr, xp: last.cumXp, turns: last.cumT, raids: j, rate: last.cumXp / last.cumT } };
+        }
+        return out;
+    }
+
+    /* Týl as soon as it is possible (planCombined, after the search): the
+     * plan's nálet block before its týl block, split around the týl - A k,
+     * týl, A rest, then the other blocks - for every k, each played in whole
+     * turns (the rest of the nálet block starts its size again). Returns null
+     * when the plan has no nálet block before a týl block; else first (after
+     * how many of that block's nálety a týl is first possible; null when not
+     * within the block), need0 and needFirst (the least týl at his start and
+     * there), the best split, the plan's own net (baseNet), every split tried,
+     * and adopt (the best split nets more than tol above the plan). */
+    function splitTyl(c, s0, plan, lambda, tol) {
+        const bl = plan.blocks, ai = bl.findIndex(b => b.type === 'A'), ti = bl.findIndex(b => b.type === 'T');
+        if (ai < 0 || ti < ai) return null;
+        const A = bl[ai], T = bl[ti], want = bl.reduce((a, b) => a + b.n, 0);
+        let first = null, needFirst = null;
+        {
+            const s = cloneState(s0);
+            let ok = true;
+            for (let bi = 0; bi < ai && ok; bi++) for (let k = 0; k < bl[bi].n && ok; k++) ok = !!stepRound(c, s, bl[bi].type, bl[bi].pol, k === 0, true);
+            for (let k = 0; ok && k <= A.n; k++) {
+                const need = minSend(c, s, 'T');
+                if (c.have.T >= need - 1e-6) { first = k; needFirst = need; break; }
+                if (k < A.n) ok = !!stepRound(c, s, 'A', A.pol, k === 0, true);
+            }
+        }
+        const play = blocks => { const r = replayRound(c, s0, blocks, true); return r.raids === want && r.turns <= c.maxTurns + 1e-9 ? r : null; };
+        const base = play(bl), baseNet = base ? base.xp - lambda * base.turns : -Infinity;
+        const rest = bl.slice(ai + 1).filter(b => b !== T);
+        let best = null;
+        const tries = [];
+        if (first !== null) {
+            for (let k = first; k < A.n; k++) {
+                const blocks = bl.slice(0, ai).concat(k ? [Object.assign({}, A, { n: k })] : [], [T, Object.assign({}, A, { n: A.n - k })], rest);
+                const r = play(blocks);
+                if (!r) continue;
+                const net = r.xp - lambda * r.turns;
+                tries.push({ k, net, xp: r.xp, turns: r.turns });
+                if (!best || net > best.net) best = { k, blocks, xp: r.xp, turns: r.turns, net };
+            }
+        }
+        return { first, n: A.n, need0: minSend(c, s0, 'T'), needFirst, best, baseNet, tries, adopt: !!best && best.net > baseNet + tol };
+    }
+
+    /* Why the plan's blocks come where they do (the lines under the round's
+     * verdict). For each block that is not possible at his start:
+     * after which raid of the plan it first is (k, the types before it), what
+     * it needs at his start (need0), there (needK) and at its own start in the
+     * plan (needOwn), and your stock. For each block but the last: the raids
+     * at its end that together give less than the bar per turn (from … to: the
+     * trailing raids with the least XP − bar × turns; a review: only the last
+     * raid below the bar was named, though the ones before it were too), and
+     * what they do for the later blocks - the next block possible only after
+     * one of them (enables), his multiplier lower by cut, production banked in
+     * turns (bank; only when it carries to the next type). */
+    function explainBlocks(c, s0, plan, run, lambda) {
+        const out = [], rows = run.rows, late = {};
+        plan.blocks.forEach((b, bi) => {
+            const br = rows.filter(r => r.block === bi);
+            if (!br.length) return;
+            // (a nálet too: with fewer jets than his start needs it goes only after týls or noční - the recheck)
+            if (bi > 0 && !(c.have[b.type] >= minSend(c, s0, b.type) - 1e-6)) {
+                const s = cloneState(s0);
+                let k = null, needK = null, j = 0;
+                for (let bj = 0; bj < bi && k === null; bj++) {
+                    const B = plan.blocks[bj];
+                    for (let q = 0; q < B.n && k === null; q++) {
+                        if (!stepRound(c, s, B.type, B.pol, q === 0, true)) break;
+                        j++;
+                        const need = minSend(c, s, b.type);
+                        if (c.have[b.type] >= need - 1e-6) { k = j; needK = need; }
+                    }
+                }
+                late[bi] = { kind: 'late', type: b.type, bi, k, needK, need0: minSend(c, s0, b.type), own: br[0].i - 1, needOwn: br[0].min,
+                    have: c.have[b.type], before: rows.slice(0, k === null ? 0 : k).map(r => r.type) };
+                out.push(late[bi]);
+            }
+        });
+        plan.blocks.forEach((b, bi) => {
+            const br = rows.filter(r => r.block === bi), next = rows.find(r => r.block > bi);
+            if (!br.length || !next) return;
+            let acc = 0, least = 0, j = br.length;
+            for (let q = br.length - 1; q >= 0 && br[q].xp !== null; q--) {
+                acc += br[q].xp - lambda * br[q].cost;
+                if (acc < least - 1e-9) { least = acc; j = q; }
+            }
+            if (j === br.length) return;
+            const tail = br.slice(j), xp = tail.reduce((a, r) => a + r.xp, 0), turns = tail.reduce((a, r) => a + r.cost, 0);
+            const from = tail[0].i, to = tail[tail.length - 1].i, nl = late[next.block];
+            out.push({ kind: 'tail', type: b.type, bi, from, to, n: tail.length, whole: j === 0, xp, turns,
+                enables: nl && nl.k !== null && nl.k >= from && nl.k <= to ? { type: nl.type, k: nl.k, have: nl.have } : null,
+                cut: 1 - next.H / tail[0].H, bank: c.bankAcross ? next.bank - tail[0].bank : 0 });
+        });
         return out;
     }
 
@@ -716,28 +1065,42 @@
      * o: the merged values of the nálet form (target, you, readiness, margin,
      * cutoff) and the round form: T M X rH0 (his tanks, mechs, soldiers,
      * readiness), myJ myM myT (yours; empty mechs or tanks = that type is not
-     * planned), prodM prodT wMech wTank, maxTurns. Strings are fine.
+     * planned), prodM prodT, bankAcross (false: production banked in one
+     * attack type's turns does not shorten another type's rebuild), maxTurns.
+     * Strings are fine.
      * Everything in whole turns, as the round is played: lambda = cutoff × the
      * best XP per turn of any plan with ≥ 3 raids (of any plan when none has
      * 3), net = XP − lambda × turns, the highest net over all plans wins
      * (within a tenth of a turn's worth, the fewest turns); when no plan pays,
-     * the plan with the most XP per turn is shown. The nálet planner's run
-     * (naletPlan) is one more nálet-only plan, and the nálet alone is that run
-     * while it nets within that tenth of the best nálet-only plan of the search
-     * or none of them pays (pinned); when only nálet is possible, the bar is
-     * the nálet planner's too.
+     * the plan with the most XP per turn is shown.
+     * The nálet planner's plan (naletPlan; np in the result): when no plan of
+     * the search has týl or noční (only nálet), the round is that plan in its
+     * own numbers, at its bar, with its verdict (np.mode 'defer'; 'own' when
+     * its plan cannot be played: then the search's nálet-only plans). Else its
+     * sends enter the round only as played by the round's laws (one more
+     * nálet-only plan, or the search's own with the same raids; never its own
+     * numbers, not in the bar either), and they are the nálet alone - and the
+     * winner, when a nálet alone wins and something pays - while (a) they net
+     * within 1,5 turns' worth (PIN_TOL) of the best nálet alone and (b) the
+     * winner's type (nálet alone, or a plan with týl or noční) is the same with
+     * them standing for the nálet alone as with every plan; else the pick's own
+     * best nálet alone (np.reason says why).
      * Families: the best plan for every set of types used; the winner's family
-     * shows the winner. Also how flat the top is (band), what the last block's
+     * shows the winner. Also how flat the top is (band; band.top: the plan of
+     * it netting the most, when that is more than the winner - it wins on
+     * fewer turns, and the verdict names it), what the last block's
      * next raids would give (more), and the blocks whose least send is close
-     * to your stock (tight). Returns null without both bonuses. */
+     * to your stock (tight); the other bank setting's plan (bankAlt), or why
+     * it was not searched (bankSkip: the whole plan would take more than
+     * K.BUDGET_MS). Returns null without both bonuses. */
     function planCombined(o) {
         const t0 = now();
         const st = roundState(o);
         if (!st) return null;
         const { c, s: s0 } = st;
         const noXp = !(s0.pa > 0 && s0.pd > 0);
-        // the nálet planner's plan for the same inputs: its size is one of the starts
-        const nb = c.can.A && !noXp ? planBest(o) : null;
+        // the nálet planner's plan for the same inputs (and the same army and drop): its size is one of the starts
+        const nb = c.can.A && !noXp ? planBest(c.army !== null ? Object.assign({}, o, { army: c.army, drop: c.drop }) : o) : null;
         let naletRatio = null;
         {
             const f = nb && nb.plan && nb.plan.first;
@@ -751,125 +1114,281 @@
         const { P, low, lowIn, used } = noXp ? { P: planStore(), low: { T: Infinity, N: Infinity, A: Infinity }, lowIn: lowTable(), used: {} }
             : searchRound(c, s0, pols);
         const count = P.n;
-        // the nálet planner's run: one more nálet-only plan
-        const pin = noXp ? null : naletPlan(c, s0, nb, naletRatio, pols);
-        const pinIdx = pin && pin.plan
-            ? P.push(pin.plan.xp, pin.plan.turns, pin.plan.n, BIT.A, (TIDX.A + 1) * 512 + pin.plan.pi * 32 + pin.plan.n) : -1;
-        let rate3 = 0, rateAny = 0, rateA3 = 0, others = false;
-        for (let i = 0; i < P.n; i++) {
-            const r = P.xp[i] / P.t[i];
-            if (r > rateAny) rateAny = r;
-            if (P.raids[i] >= 3 && r > rate3) rate3 = r;
-            if (P.fam[i] === BIT.A) { if (P.raids[i] >= 3 && r > rateA3) rateA3 = r; } else others = true;
+        // only nálet possible (no plan of the search has týl or noční): the round is the nálet planner's plan as it is
+        const others = storeOthers(P);
+        const np = noXp ? null : naletPlan(c, s0, nb, naletRatio, pols);
+        const mode = others ? 'round' : np && (np.own || np.why === 'zero') ? 'defer' : 'own';
+        // the planner's plan among the plans: its own run when the round is that plan (ownIdx), else its sends by the round's
+        // laws (qIdx): the search's plan with the same raids, XP and turns, or one more plan (it plays more nálety than a
+        // block of the search, 14, or sends what is left, "nedoplňovat")
+        const codeA = k => (TIDX.A + 1) * 512 + (np ? np.pi : 0) * 32 + k;
+        let ownIdx = -1, qIdx = -1;
+        if (mode === 'defer' && np.own) ownIdx = P.push(np.own.xp, np.own.turns, np.own.n, BIT.A, codeA(np.own.n));
+        if (mode === 'round' && np && np.same) {
+            const q = np.same;
+            qIdx = storeFind(P, q);
+            if (qIdx < 0) qIdx = P.push(q.xp, q.turns, q.n, BIT.A, codeA(q.n));
         }
+        // the bar from the round's own plans, the planner's sends among them by the round's laws (the recheck: its own
+        // numbers, 1 525 XP per turn where by the round's laws those raids gave 1 446, set the bar and with it the winner)
+        const [rate3, rateAny, rateA3] = storeRates(P, ownIdx);
         let lambda = c.cutoff * (rate3 || rateAny), barOf = 'round';
-        // only nálet: the nálet planner's bar too, where its plan applies (his
-        // readiness 100 %, enough jets), even when not one of its raids pays
-        if (!others && pin && pin.why !== 'rH' && pin.why !== 'myJ' && nb.lambda > 0) { lambda = nb.lambda; barOf = 'nalet'; }
-        const netOf = i => P.xp[i] - lambda * P.t[i];
+        // only nálet: the nálet planner's bar, where its plan applies (enough jets), even when not one of its raids pays
+        if (!others && np && np.why !== 'myJ' && nb.lambda > 0) { lambda = nb.lambda; barOf = 'nalet'; }
+        // every plan's net once: the picks below read it several times over up to a million plans
+        const NET = storeNets(P, lambda), PT = P.t, PF = P.fam, PR = P.raids;
+        const netOf = i => NET[i];
         const tol = 0.1 * lambda;
-        const top = new Array(8).fill(-Infinity);
-        let topNet = -Infinity;
-        for (let i = 0; i < P.n; i++) {
-            const net = netOf(i);
-            if (net > top[P.fam[i]]) top[P.fam[i]] = net;
-            if (net > topNet) topNet = net;
-        }
-        // the nálet alone is the nálet planner's run unless a nálet-only plan of
-        // the search pays and nets more than tol above it in whole turns (that
-        // planner chooses in fractions of a turn); pinned, it stands in for
-        // every other nálet-only plan
-        const pinned = pinIdx >= 0 && (!(top[BIT.A] > 0) || netOf(pinIdx) >= top[BIT.A] - tol);
-        if (pin) Object.assign(pin, { pinned, xp: pinIdx >= 0 ? P.xp[pinIdx] : 0, turns: pinIdx >= 0 ? P.t[pinIdx] : 0, net: pinIdx >= 0 ? netOf(pinIdx) : 0 });
-        const live = i => !pinned || P.fam[i] !== BIT.A || i === pinIdx;
-        // within tol of the top (and above 0 when the top is), the fewest turns
-        // (equal turns: the higher net). One pass over all plans, so the winner
-        // is within tol of the very best plan.
+        // The winner among the live plans, and each family's plan: within tol of
+        // the top (and above 0 when the top is), the fewest turns (equal turns:
+        // the higher net). One pass over all plans, so the winner is within tol
+        // of the very best plan. When nothing pays, the most XP per turn (of the
+        // plans with ≥ 3 raids, when there are).
         const near = (net, best) => net >= best - tol && (best <= 0 || net > 0);
-        const fewer = (i, j) => j < 0 || P.t[i] < P.t[j] - 1e-9 || (Math.abs(P.t[i] - P.t[j]) <= 1e-9 && netOf(i) > netOf(j));
-        const pick = new Array(8).fill(-1);
-        let best = -1;
-        for (let i = 0; i < P.n; i++) {
-            if (!live(i)) continue;
-            const f = P.fam[i], net = netOf(i);
-            if (near(net, top[f]) && fewer(i, pick[f])) pick[f] = i;
-            if (topNet > 0 && near(net, topNet) && fewer(i, best)) best = i;
-        }
-        if (!(topNet > 0)) {
-            // nothing pays: the most XP per turn (of the plans with ≥ 3 raids, when there are)
-            let rb = -Infinity;
-            for (let i = 0; i < P.n; i++) {
-                if (!live(i) || (rate3 > 0 && P.raids[i] < 3)) continue;
-                const r = P.xp[i] / P.t[i];
-                if (r > rb + 1e-9 || (r > rb - 1e-9 && fewer(i, best))) { rb = r; best = i; }
+        const fewer = (i, j) => j < 0 || PT[i] < PT[j] - 1e-9 || (Math.abs(PT[i] - PT[j]) <= 1e-9 && NET[i] > NET[j]);
+        const choose = live => {
+            const top = new Array(8).fill(-Infinity), pick = new Array(8).fill(-1), n = P.n, every = live === EVERY;
+            let topNet = -Infinity, best = -1, has3 = false;
+            for (let i = 0; i < n; i++) {
+                if (!every && !live(i)) continue;
+                const net = NET[i], f = PF[i];
+                if (net > top[f]) top[f] = net;
+                if (net > topNet) topNet = net;
+                if (PR[i] >= 3) has3 = true;
+            }
+            for (let i = 0; i < n; i++) {
+                if (!every && !live(i)) continue;
+                const f = PF[i], net = NET[i];
+                if (near(net, top[f]) && fewer(i, pick[f])) pick[f] = i;
+                if (topNet > 0 && near(net, topNet) && fewer(i, best)) best = i;
+            }
+            if (!(topNet > 0)) {
+                let rb = -Infinity;
+                for (let i = 0; i < n; i++) {
+                    if (!live(i) || (has3 && PR[i] < 3)) continue;
+                    const r = P.xp[i] / PT[i];
+                    if (r > rb + 1e-9 || (r > rb - 1e-9 && fewer(i, best))) { rb = r; best = i; }
+                }
+            }
+            if (best >= 0) pick[P.fam[best]] = best;
+            return { live, top, topNet, pick, best };
+        };
+        const isA = i => PF[i] === BIT.A, kind = i => (isA(i) ? 'A' : 'O');
+        // what the round picks from: the planner's run alone (defer), the search's nálet-only plans (own), every plan (round)
+        const ch = choose(mode === 'defer' ? i => i === ownIdx : EVERY);
+        const pick = ch.pick.slice();
+        let best = ch.best, useQ = false, reason = null, side = null, other = -1, kinds = null;
+        // (the band: the plans the families table stands for)
+        let live = ch.live;
+        if (mode === 'round' && qIdx >= 0) {
+            // The planner's raids by the round's laws are the nálet alone when (a) they net within 1,5 turns' worth
+            // (PIN_TOL) of the best nálet alone - whole turns move two plans' totals that far (the fifth round: the round
+            // overrode the planner on 0,2-1,0 turn's worth) - and pay where that pays (else a winner 1,5 turns below a
+            // paying nálet alone would read "Nevyplatí se nic"), and (b) with them standing for the nálet alone the winner
+            // is of the same type as with every plan, so they never decide between a nálet alone and týl or noční (the
+            // recheck: the planner's own numbers did, by mixing two accountings). Then they are also the winner when a nálet
+            // alone wins and something pays (when nothing does, the plan with the most XP per turn). Else the pick's own
+            // nálet alone, and why: more than 1,5 turns' worth below (tol), not paying where the best nálet alone does
+            // (pays), or the type (type: side 'A', a nálet alone wins but with these raids other would; side 'O', other wins
+            // but with these raids a nálet alone would); nothing pays (none) only where the nálet alone is the winner, the
+            // plan with the most XP per turn.
+            kinds = { all: ch.best >= 0 ? kind(ch.best) : null, withQ: null };
+            if (qIdx === ch.best || qIdx === ch.pick[BIT.A]) useQ = true;
+            else {
+                const qNet = netOf(qIdx), topA = ch.top[BIT.A], within = qNet >= topA - PIN_TOL * lambda - 1e-9;
+                const condA = within && (qNet > 0 || !(topA > 0)), could = ch.topNet > 0 || kind(ch.best) !== 'A';
+                // (the pick with these raids for the nálet alone only where it can matter: one more pass over every plan)
+                const withQ = condA && could ? choose(i => !isA(i) || i === qIdx) : null;
+                if (withQ) kinds.withQ = withQ.best >= 0 ? kind(withQ.best) : null;
+                const condB = !!withQ && withQ.best >= 0 && ch.best >= 0 && kind(withQ.best) === kind(ch.best);
+                useQ = condA && condB && could;
+                // ('none' only where the row is the plan with the most XP per turn, a nálet alone that wins when nothing pays;
+                // else the rule that fails, also when nothing pays: the recheck read "nothing pays" where (a) left them out)
+                reason = useQ ? null : !could ? 'none' : !within ? 'tol' : !condA ? 'pays' : 'type';
+                if (reason === 'type') { side = kind(ch.best); other = side === 'A' ? withQ.best : ch.best; }
+            }
+            if (useQ) {
+                pick[BIT.A] = qIdx;
+                if (kind(ch.best) === 'A') best = qIdx;
+                live = i => !isA(i) || i === qIdx;
             }
         }
-        if (pinned) pick[BIT.A] = pinIdx;
-        if (best >= 0) pick[P.fam[best]] = best;
+        let topNet = ch.topNet;
+        if (live !== ch.live) topNet = storeTop(P, NET, live);
         const planAt = i => {
             const blocks = decodePlan(P.code[i], pols);
-            const fam = P.fam[i], planner = i === pinIdx;
+            const fam = P.fam[i], planner = i === ownIdx, same = i === qIdx;
             return {
                 blocks, fam, key: FAMS.find(f => f.bits === fam).key, xp: P.xp[i], turns: P.t[i], raids: P.raids[i],
-                rate: P.xp[i] / P.t[i], net: netOf(i), planner,
-                // blocks as long as the search tries: a longer one might pay more
-                atMax: planner ? [] : blocks.filter(b => b.n >= K.MAX[b.type]).map(b => b.type),
+                rate: P.xp[i] / P.t[i], net: netOf(i), planner, same,
+                // blocks as long as the search tries: a longer one might pay more (the planner's raids: as many as it plays)
+                atMax: planner || same ? [] : blocks.filter(b => b.n >= K.MAX[b.type]).map(b => b.type),
             };
         };
         const families = FAMS.map(f => ({ key: f.key, bits: f.bits, plan: pick[f.bits] >= 0 ? planAt(pick[f.bits]) : null }));
-        const plan = best >= 0 ? families.find(f => f.bits === P.fam[best]).plan : null;
+        let plan = best >= 0 ? families.find(f => f.bits === P.fam[best]).plan : null;
+        // týl as soon as it is possible: the nálet block before the týl split around it, when that nets more than tol
+        const split = plan && !plan.planner && !plan.same ? splitTyl(c, s0, plan, lambda, tol) : null;
+        if (split && split.adopt) {
+            // (its nálety still add up to the search's block: at the cap, the note says they do in all; the recheck: it was dropped)
+            const b = split.best;
+            const p2 = Object.assign({}, plan, { blocks: b.blocks, xp: b.xp, turns: b.turns, rate: b.xp / b.turns, net: b.net, split: true });
+            families.find(f => f.bits === plan.fam).plan = p2;
+            plan = p2;
+        }
         const runOf = p => {
             if (!p) return null;
-            const r = p.planner ? Object.assign({}, pin.plan.run) : replayRound(c, s0, p.blocks, true);
+            // (the planner's run in its own numbers, or its sends by the round's laws, one block)
+            const r = p.planner ? Object.assign({}, np.own.run) : p.same ? Object.assign({}, np.same.run) : replayRound(c, s0, p.blocks, true);
             r.net = r.xp - lambda * r.turns;
             return r;
         };
         const run = runOf(plan);
+        // every family's plan played (its sends name a block of his strop that sends only the minimum as such, as the verdict does)
+        families.forEach(f => { f.run = !f.plan ? null : f.plan === plan ? run : runOf(f.plan); });
         const naletFam = families[0].plan;
-        const nalet = naletFam ? { plan: naletFam, run: plan === naletFam ? run : runOf(naletFam), rate3: rateA3 } : null;
+        const nalet = naletFam ? { plan: naletFam, run: families[0].run, rate3: rateA3 } : null;
+        if (np) {
+            // what the texts need: which of the planner's plans the round shows (shown), why not (reason), the plan that
+            // decides the type (other), and whether its sends come out a turn or 1 % XP apart by the two accountings (differ)
+            const sum = i => ({ i, key: FAMS.find(f => f.bits === P.fam[i]).key, xp: P.xp[i], turns: P.t[i], net: netOf(i),
+                blocks: decodePlan(P.code[i], pols), row: families.some(f => f.plan && f.plan.fam === P.fam[i] && !f.plan.split && f.plan.xp === P.xp[i] && f.plan.turns === P.t[i]) });
+            if (np.own) np.own.net = np.own.xp - lambda * np.own.turns;
+            if (np.same) np.same.net = np.same.xp - lambda * np.same.turns;
+            const at = np.same ? np.ownAt(np.same.n) : null;
+            // (kinds: the winner's type with every plan and, when it was needed, with the planner's raids for the nálet alone;
+            // topA: the best nálet alone's net, which (a) measures from; played: the turns the planner plays before the next
+            // raid against those it counts, over the same raids: fewer where it sends a smaller raid before the losses are
+            // rebuilt, more where it waits for the jets of a bigger one)
+            Object.assign(np, { mode, shown: ownIdx >= 0 ? 'own' : useQ ? 'same' : null, reason, side, other: other >= 0 ? sum(other) : null, kinds,
+                topA: ch.top[BIT.A], differ: !!at && (Math.abs(np.same.turns - at.turns) >= 1 - 1e-9 || Math.abs(np.same.xp - at.xp) >= 0.01 * at.xp),
+                played: at ? at.gap : 0 });
+            // more than 1,5 turns' worth below, or not paying: the round's own accounting of the same raids (acct, when it
+            // nets them less than the planner's own numbers at the round's bar; first when that alone covers the shortfall:
+            // by the planner's own numbers they would be within 1,5 turns' worth, or pay - the recheck: 17 % less XP by the
+            // round's laws, named neither), what the planner was told (its start, its raid limit, "nedoplňovat") or does not
+            // know (the turn limit), its bar from nálety alone, or else how it chooses (in fractions of a turn)
+            if (reason === 'tol' || reason === 'pays') {
+                const raidsMax = Math.min(30, Math.round(pos(o.raids, 10))), causes = [];
+                const ownNet = at.xp - lambda * at.turns, acct = np.differ && ownNet > np.same.net + 0.5;
+                const covers = acct && (reason === 'tol' ? ownNet >= np.topA - PIN_TOL * lambda - 1e-9 : ownNet > 0);
+                if (covers) causes.push('acct');
+                if (nb.own) causes.push('start');
+                if (naletFam && naletFam.raids > raidsMax && nb.run.stop >= raidsMax) causes.push('raids');
+                if (o.mode === 'ready') causes.push('ready');
+                if (np.same && np.same.cut) causes.push('turns');
+                causes.push('bar');
+                if (!covers && !causes.some(x => x === 'start' || x === 'raids' || x === 'ready' || x === 'turns')) causes.push('frac');
+                if (acct && !covers) causes.push('acct');
+                Object.assign(np, { causes, raidsMax, start: nb.plan.start });
+            }
+        }
 
-        // how flat the top is: the other plans within 2 % of the best net (at least tol, pct false)
+        // týls or nálety before the plan's first noční: the earliest raid after
+        // which a noční is already possible (it measures the noční laws sooner)
+        let probe = null;
+        const nFirst = plan ? plan.blocks.findIndex(b => b.type === 'N') : -1;
+        if (nFirst > 0) {
+            const s = cloneState(s0), before = run.rows.filter(r => r.block < nFirst).length;
+            const can = () => c.have.N >= minSend(c, s, 'N') - 1e-6;
+            if (can()) probe = { i: 0, rH: s.rH };
+            for (let bi = 0; bi < nFirst && !probe; bi++) {
+                const b = plan.blocks[bi];
+                for (let k = 0; k < b.n && !probe; k++) {
+                    if (!stepRound(c, s, b.type, b.pol, k === 0, true)) break;
+                    if (s.raids < before && can()) probe = { i: s.raids, rH: s.rH };
+                }
+            }
+        }
+        // how flat the top is: the other plans within 2 % of the best net (at least tol, pct false); over: those of them
+        // netting more than the winner (it wins on fewer turns, within a tenth of a turn's worth), overO: of them with týl
+        // or noční, top: the one netting the most, played (the verdict names it: the recheck read "Nejvíc vynese" above
+        // "Dá víc než vítěz"). Not for the extra searches: only their plan is shown
         let band = null;
-        if (plan && plan.net > 0) {
-            const lim = topNet - Math.max(tol, 0.02 * topNet), order = plan.blocks.map(b => b.type).join('');
-            band = { count: 0, turns: [plan.turns, plan.turns], xp: [plan.xp, plan.xp], order, n: {}, pct: 0.02 * topNet >= tol };
+        if (plan && plan.net > 0 && !o._sub) {
+            // (an adopted týl split nets more than the search's best: the band is around it)
+            const ref = Math.max(topNet, plan.net), lim = ref - Math.max(tol, 0.02 * ref), order = plan.blocks.map(b => b.type).join('');
+            band = { count: 0, over: 0, overO: 0, top: null, turns: [plan.turns, plan.turns], xp: [plan.xp, plan.xp], order, n: {}, pct: 0.02 * ref >= tol };
             const span = (r, v) => { r[0] = Math.min(r[0], v); r[1] = Math.max(r[1], v); };
             plan.blocks.forEach(b => { band.n[b.type] = [b.n, b.n]; });
-            for (let i = 0; i < P.n; i++) {
-                if (i === best || !live(i) || netOf(i) < lim) continue;
+            let top = -1;
+            for (const i of storeAbove(P, NET, lim, best, live)) {
                 band.count++; span(band.turns, P.t[i]); span(band.xp, P.xp[i]);
+                if (Math.round(NET[i]) > Math.round(plan.net)) {
+                    band.over++;
+                    if (PF[i] !== BIT.A) band.overO++;
+                    if (top < 0 || NET[i] > NET[top]) top = i;
+                }
                 const blocks = decodePlan(P.code[i], pols);
                 if (blocks.map(b => b.type).join('') === order) blocks.forEach(b => span(band.n[b.type], b.n));
             }
+            if (top >= 0) {
+                const blocks = decodePlan(P.code[top], pols);
+                band.top = { fam: PF[top], key: FAMS.find(f => f.bits === PF[top]).key, blocks, xp: P.xp[top], turns: P.t[top], net: NET[top],
+                    same: top === qIdx, run: top === qIdx ? np.same.run : replayRound(c, s0, blocks, true) };
+            }
         }
+        // (the plans are not read below: the extra searches take their arrays)
+        if (!spare || spare.size < P.size) spare = P;
+        // this planner's own time (the nálet planner, the search, the picks): the other bank setting's search takes about as long
+        const ownMs = now() - t0;
         // the "keep going" alternative: the next raids of the plan's last block, up to its longest
         let more = null;
         if (plan && run && run.rows.length) {
             const lb = plan.blocks[plan.blocks.length - 1];
             let extra = [];
             if (plan.planner) extra = nb.run.rows.slice(plan.raids);
+            else if (plan.same) extra = np.same.more;
             else if (lb.n < K.MAX[lb.type]) {
                 const ext = replayRound(c, s0, plan.blocks.slice(0, -1).concat([Object.assign({}, lb, { n: K.MAX[lb.type] })]), true);
                 extra = ext.rows.slice(run.rows.length);
             }
             extra = extra.filter(r => r.cumT <= c.maxTurns + 1e-9 && r.xp !== null);
             if (extra.length) {
-                const xp = extra.reduce((a, r) => a + r.xp, 0), turns = extra.reduce((a, r) => a + r.cost, 0);
-                more = { type: lb.type, k: extra.length, xp, turns, rate: xp / turns, next: extra[0].xp / extra[0].cost };
+                const sum = k => {
+                    const e = extra.slice(0, k), xp = e.reduce((a, r) => a + r.xp, 0), turns = e.reduce((a, r) => a + r.cost, 0);
+                    return { k, xp, turns, rate: xp / turns };
+                };
+                // the next raids while they give at least cutoff × the bar (where
+                // XP − cutoff × lambda × turns peaks), not only all to the block's end
+                const low = c.cutoff * lambda;
+                let acc = 0, peak = 0, kk = 0;
+                extra.forEach((r, j) => { acc += r.xp - low * r.cost; if (acc > peak + 1e-9) { peak = acc; kk = j + 1; } });
+                more = Object.assign({ type: lb.type, next: extra[0].xp / extra[0].cost, nextNet: extra[0].xp - lambda * extra[0].cost,
+                    low, part: kk > 1 && kk < extra.length ? sum(kk) : null }, sum(extra.length));
             }
         }
         // blocks whose least send (margin × his strength) comes within 3 % of
-        // your stock: a few % more of his units or bonus and even all of yours
-        // are below the margin
+        // your stock (5 % when more blocks follow: they count on this one): a
+        // few % more of his units or bonus and even all of yours are below the
+        // margin
         const tight = [];
         if (plan && run) plan.blocks.forEach((b, bi) => {
+            const later = bi < plan.blocks.length - 1, lim = later ? 0.95 : 0.97;
             let w = null;
             run.rows.forEach(r => {
                 const q = r.block === bi && c.have[r.type] > 0 ? r.min / c.have[r.type] : 0;
-                if (q >= 0.97 && (!w || q > w.q)) w = { q, i: r.i, min: r.min };
+                if (q >= lim && (!w || q > w.q)) w = { q, i: r.i, min: r.min, rH: r.rH };
             });
-            if (w) tight.push(Object.assign({ type: b.type, have: c.have[b.type] }, w));
+            if (w) tight.push(Object.assign({ type: b.type, have: c.have[b.type], later }, w));
         });
+        // a tight noční at his readiness outside the 68–70 % it was fitted at
+        // (his strength × readiness there is the help's, never measured): the
+        // best plan with at least 5 % slack on the noční, planned again with
+        // 5 % fewer mechs and played with all of them
+        // the plans of the extra searches, by what they are for (the method text names them)
+        let alt = null, extraPlans = 0;
+        const extra = { bank: 0, slack: 0, near: 0 };
+        const tn = tight.find(w => w.type === 'N' && (w.rH > 70 + 1e-9 || w.rH < 68 - 1e-9));
+        if (tn && !o._sub) {
+            const R2 = planCombined(Object.assign({}, o, { myM: Math.floor(c.myM / 1.05), _sub: true }));
+            if (R2) { extraPlans += R2.count; extra.slack += R2.count; }
+            if (R2 && R2.plan) {
+                const r2 = replayRound(c, s0, R2.plan.blocks, true), nr = r2.rows.filter(r => r.type === 'N');
+                alt = { plan: R2.plan, run: r2, xp: r2.xp, turns: r2.turns, net: r2.xp - lambda * r2.turns,
+                    slack: nr.length ? Math.min(...nr.map(r => c.myM / r.min - 1)) : null };
+            }
+        }
 
         // what each type needs, and why it is not in any plan
         const at68 = Object.assign(cloneState(s0), { rH: Math.min(s0.rH, K.DROP.FLOOR) });
@@ -877,7 +1396,7 @@
         TYPES.forEach(t => {
             const need0 = minSend(c, s0, t);
             const info = {
-                can: c.can[t], have: c.have[t], need0, low: Math.min(low[t], need0), used: !!used[t] || (t === 'A' && pinIdx >= 0),
+                can: c.can[t], have: c.have[t], need0, low: Math.min(low[t], need0), used: !!used[t] || (t === 'A' && (ownIdx >= 0 || qIdx >= 0)),
                 need68: t === 'N' && s0.rH > K.DROP.FLOOR ? minSend(c, at68, t) : null, why: null,
                 // noční: týls (which take his readiness to 68 %) are possible
                 tylOK: t === 'N' && !!types.T && (types.T.used || (c.can.T && c.have.T >= types.T.low - 1e-6)),
@@ -900,9 +1419,11 @@
         });
         // a family without a plan: the types that are out altogether; else the
         // ones short at his start that stay short after this family's other
-        // types (within the turn limit); else the turn limit
+        // types (within the turn limit); else the turn limit. Only nálet and the
+        // nálet planner stops at 0 raids: the round is that plan, so says it
+        if (mode === 'defer' && ownIdx < 0) families[0].why = [{ type: 'A', why: 'zero' }];
         families.forEach(f => {
-            if (f.plan) return;
+            if (f.plan || f.why) return;
             const mine = TYPES.filter(t => f.bits & BIT[t]);
             const out = mine.filter(t => types[t].why);
             if (out.length) { f.why = out.map(t => ({ type: t, why: types[t].why })); return; }
@@ -920,9 +1441,73 @@
                 : c.maxTurns < Infinity ? [{ why: 'turns' }]
                     : short.length ? short : [{ why: 'together' }];
         });
+        // a type short of the least it needs by at most 5 % of your stock: the
+        // round with just enough of it, planned again (your stock is fixed in
+        // the plan; production banked during the round only rebuilds losses)
+        let nearMiss = null;
+        if (!o._sub && !noXp) {
+            for (const t of TYPES) {
+                const i = types[t];
+                if (i.why !== 'need' || !(i.have > 0) || !(i.low <= i.have * 1.05)) continue;
+                const stock = Math.ceil(i.low / 100 - 1e-9) * 100;
+                const R2 = planCombined(Object.assign({}, o, { [{ T: 'myT', N: 'myM', A: 'myJ' }[t]]: stock, _sub: true }));
+                if (R2) { extraPlans += R2.count; extra.near += R2.count; }
+                // worth saying only when it nets more at this round's bar (more than a tenth of a turn's worth and
+                // 2 %); with no plan here, when it pays at its own bar
+                if (!(R2 && R2.plan && R2.run && R2.plan.blocks.some(b => b.type === t))) continue;
+                const net2 = run ? R2.run.xp - lambda * R2.run.turns : R2.run.net, bar2 = run ? lambda : R2.lambda;
+                if (run ? net2 > run.net + Math.max(tol, 0.02 * Math.max(run.net, 0)) : net2 > 0) {
+                    const prodU = t === 'A' ? c.prod : t === 'T' ? c.prodT : c.prodM;
+                    nearMiss = { type: t, stock, more: stock - i.have, prodTurns: (stock - i.have) / prodU, plan: R2.plan, run: R2.run, net: net2, bar: bar2 };
+                    break;
+                }
+            }
+        }
+        // why the blocks come where they do; under a nálet-only winner, those of the best plan with týl or noční that pays
+        const explain = plan && run && !plan.planner && !o._sub ? explainBlocks(c, s0, plan, run, lambda) : [];
+        // under a nálet-only winner, the best plan with týl or noční (paying or not); and under any winner
+        // without noční the best plan with noční: when its noční is first possible and what that noční costs in
+        // your readiness (the user, 8.12: why not týl, then noční)
+        let explainBest = null, nocni = null;
+        if (plan && !o._sub && !plan.blocks.some(b => b.type === 'N')) {
+            const fn = families.filter(f => (f.bits & BIT.N) && f.plan).sort((a, b) => b.plan.net - a.plan.net)[0];
+            const nr = fn && fn.run.rows.find(r => r.type === 'N');
+            if (nr) nocni = { key: fn.key, bits: fn.bits, net: fn.plan.net, row: nr, late: explainBlocks(c, s0, fn.plan, fn.run, lambda).find(x => x.kind === 'late' && x.type === 'N') || null };
+        }
+        if (plan && plan.key === 'A' && !o._sub) {
+            const others = families.filter(f => f.bits !== BIT.A && f.plan).sort((a, b) => b.plan.net - a.plan.net);
+            const fb = others.find(f => f.plan.net > 0) || others[0];
+            if (fb) explainBest = { key: fb.key, plan: fb.plan, items: explainBlocks(c, s0, fb.plan, fb.run, lambda) };
+        }
+        // the other setting of "production banked for the next attack type": its plan, when it is another one.
+        // Skipped when it practically cannot differ: one type possible, or (bank carried) a one-type winner while no
+        // plan of two or more types pays - without the bank those practically never get better (a review: 13 of 6 923
+        // plans netted more without it, by at most ~1 turn's worth, whole-turn noise), and the bar comes from one-type plans.
+        // It takes about as long as this planner's own search, and the page waits for both: skipped (bankSkip, the page
+        // says so; the checkbox plans that setting) when the whole plan would take more than K.BUDGET_MS
+        let bankAlt = null, bankSkip = null;
+        const multiPays = families.some(f => f.plan && (f.bits & (f.bits - 1)) && f.plan.net > 0);
+        if (!o._sub && !noXp && TYPES.filter(t => c.can[t]).length > 1
+            && (!c.bankAcross || (plan && (plan.fam & (plan.fam - 1))) || multiPays)) {
+            const spent = now() - t0;
+            if (spent + ownMs > K.BUDGET_MS) bankSkip = { bankAcross: !c.bankAcross, ms: ownMs, spent };
+            else {
+                const R2 = planCombined(Object.assign({}, o, { bankAcross: !c.bankAcross, _sub: true }));
+                if (R2) { extraPlans += R2.count; extra.bank += R2.count; }
+                // a nálet alone under both settings is not the setting's doing (it only moves production between attack
+                // types: the recheck saw the same raids under two accountings); the same sends are the same plan (the
+                // recheck: "A9:cap" and "A9:1.2" sent the same jets); the other plan quoted by the round's laws
+                const sends = r => (r ? r.rows.map(x => `${x.type}${Math.round(x.send)}`).join(' ') : '');
+                const r2 = R2 && R2.plan ? (R2.plan.planner && R2.np && R2.np.same ? Object.assign({}, R2.np.same.run) : R2.run) : null;
+                if (r2 && !(plan && plan.key === 'A' && R2.plan.key === 'A') && sends(r2) !== sends(run)) {
+                    bankAlt = { bankAcross: !c.bankAcross, plan: R2.plan, run: r2, lambda: R2.lambda };
+                }
+            }
+        }
+        if (!o._sub) spare = null;   // (not kept between renders: a million plans hold ~50 MB)
         return {
-            c, s0, pols, lambda, barOf, rate3: rate3 || rateAny, bar3: rate3 > 0, count, plan, run, nalet, families, types, naletRatio, noXp,
-            topNet, tol, pin, nb, band, more, tight, ms: now() - t0,
+            c, s0, pols, lambda, barOf, rate3: rate3 || rateAny, bar3: rate3 > 0, count, countExtra: extraPlans, extra, plan, run, nalet, families, types, naletRatio, noXp,
+            topNet, tol, np, mode, nb, band, more, tight, alt, nearMiss, probe, split, explain, explainBest, nocni, bankAlt, bankSkip, ms: now() - t0,
         };
     }
 
@@ -968,7 +1553,8 @@
     const PLAN_KEY = 'wgbonus.planNalet';
     const cz = (v, d = 0) => Number.isFinite(v)
         ? v.toLocaleString('cs-CZ', { minimumFractionDigits: d, maximumFractionDigits: d }) : '–';
-    const czPct = v => (v >= 0 ? '+' : '') + cz(v) + ' %';
+    /* "+465 %", "−32 %" (a real minus; "+0 %", never "−0 %") */
+    const czPct = v => { const t = cz(Math.abs(v)); return (v < 0 && t !== '0' ? '−' : '+') + t + ' %'; };
     const tahu = n => { const a = Math.abs(n); return a === 1 ? 'tah' : (a >= 2 && a <= 4 ? 'tahy' : 'tahů'); };
     /* "1 793 414", "+465,2%", "16177 km2" -> number */
     const readNum = text => {
@@ -1027,10 +1613,19 @@
         const out = document.getElementById('planOut');
         if (!form || !out) return;
         const store = formStore(form, PLAN_KEY), read = store.read;
+        // his readiness was saved with the round form before it moved here: moved once (else his defence,
+        // saved at 100 %, would be planned 1/readiness too strong)
+        let movedRH = null;
+        try {
+            const sp = JSON.parse(localStorage.getItem(PLAN_KEY) || '{}'), sr = JSON.parse(localStorage.getItem(ROUND_KEY) || '{}');
+            if (form.elements.rH0 && !('rH0' in sp) && num(sr.rH0) > 0 && num(sr.rH0) < 100) { form.elements.rH0.value = sr.rH0; movedRH = num(sr.rH0); }
+        } catch (e) { /* ignore */ }
 
         const render = () => {
-            const v = read();
-            store.save(v);
+            const v0 = read();
+            store.save(v0);
+            // your units of the round form below: the army is at least their sum (as in the round)
+            const v = Object.assign({}, v0, round ? round.units() : {});
             const b = planBest(v), p = b && b.run;
             if (!p || !p.rows.length) {
                 out.innerHTML = '<p class="nalet-warn">Vyplňte jeho stíhačky, jeho bonus a váš bonus.</p>';
@@ -1038,34 +1633,68 @@
             }
             const rows = p.rows, s = rows[p.stop - 1], hasXp = rows[0].xp !== null;
             const notes = [];
-            if (p.startShort) notes.push(`Začátek ${cz(num(v.start))} je pod bezpečným minimem; plán počítá s ${cz(p.start)}.`);
             if (p.roboGenClash) notes.push('Robokracie nemůže mít Nacionalistu ani Osvoboditele (nápověda 6.3).');
             if (!p.readinessKnown) notes.push('Bez velikosti armády počítám dopřipravení vždy 5 tahů.');
+            if (p.armyRaised) notes.push(armyText(p.armyRaised, ' v kole níže'));
+            if (p.rH < 100) notes.push(`Jeho připravenost ${czr(p.rH)} %: jeho bonus ${czPct1(Math.round((p.first.H100 - 1) * 1000) / 10)} při 100 % je teď ${czPct1(Math.round((p.first.H - 1) * 1000) / 10)}; `
+                + `vaše ztráty × ${cz(Math.pow(p.rH / 100, K.NAL.RH_EXP), 2)} (odhad z jediného případu, #152 4. 12.).`);
             if (!hasXp) notes.push('Bez obou prestiží nespočítám XP.');
-            const size = q => `<strong>${cz(q.start)}</strong> stíhaček (${cz(q.start / q.first.unit, 2)}× jeho síly)`;
-            const top = b.sweep[b.bestIdx];
-            const choice = !hasXp || !top
-                ? `Začněte s ${size(p)}. `
+            const ratio = q => `${cz(q.start / q.first.unit, 2)}× jeho síly`;
+            const size = q => `<strong>${cz(q.start)}</strong> stíhaček (${ratio(q)})`;
+            const rec = b.sweep[b.bestIdx], nr = b.near;
+            // the minimum above his cap: it is the only size (sent in every raid)
+            const only = p.first.min > p.first.cap;
+            // the safe minimum outside the sizes within 1 %: by how much its own net falls short of the size with the most
+            // (both in the sizes table), or that it does not pay a raid (a review: the player could not tell; the recheck:
+            // "o 100,0 % hůř" where the table said "nevyplatí se")
+            const md = nr ? nr.minDef : 0;
+            const ends = md >= 1 - 1e-9 ? `s bezpečným minimem ${cz(p.first.min)} se nevyplatí ani první útok, jeho strop je ${cz(p.first.cap)}`
+                : md >= 0.001 ? `bezpečné minimum ${cz(p.first.min)} vyjde o ${cz(100 * md, 1)} % hůř než nejlepší velikost, jeho strop je ${cz(p.first.cap)}`
+                    : `bezpečné minimum je ${cz(p.first.min)}, jeho strop ${cz(p.first.cap)}`;
+            // the sizes within 1 % of the best net (each averaged with its neighbours): as good as equal, the smallest recommended
+            const avg = q => (q.netAvg !== undefined ? q.netAvg : q.net);
+            const span = nr && nr.topAvg.netAvg > 0 && nr.hi - nr.lo >= 0.005
+                ? `${cz(nr.lo, 2)}–${cz(nr.hi, 2)}× jeho síly vyjde do 1 % nastejno${nr.gap ? ' (ne všechny velikosti mezi nimi)' : ''}` : '';
+            // a start of yours below the safe minimum, with or without XP (the recheck: without both prestiges it was raised silently)
+            const short = p.startShort ? `Váš začátek ${cz(num(v.start))} stíhaček je pod bezpečným minimem; plán počítá s ${cz(p.start)}` : '';
+            const yours = short ? `${short} (${ratio(p)}). ` : `Plán pro váš začátek ${size(p)}. `;
+            // by how much the recommended size nets more than your start: the sizes table's own numbers (the recheck: the
+            // averages' difference, which the table does not show)
+            const more = b.own && rec ? Math.round(rec.net) - Math.round(b.plan.net) : 0;
+            const choice = !hasXp || !rec
+                ? (short ? `${short}. ` : '') + `Začněte s <strong>${cz(p.start)}</strong> stíhačkami (${ratio(p)}). `
                 : b.own
-                    ? `Plán pro váš začátek ${size(p)}. ` + (top.net > b.plan.net + 0.5
-                        ? `Nejvíc by vyneslo posílat ${size(top)}: o ${cz(top.net - b.plan.net)} XP víc nad laťkou. `
-                        : 'Žádná jiná velikost nevynese víc. ')
-                    : `Nejvíc vynese posílat ${size(p)}; bezpečné minimum je ${cz(p.first.min)}, jeho strop ${cz(p.first.cap)}. `;
+                    ? yours + (avg(b.plan) >= nr.lim
+                        ? 'Vyjde do 1 % nastejno jako nejlepší velikost. '
+                        : `Doporučuji ${size(rec)}, nejmenší velikost do 1 % od nejlepší: ` + (more > 0 ? `o ${cz(more)} XP víc nad laťkou. `
+                            : `sama vyjde na zisk ${cz(rec.net)}, váš začátek na ${cz(b.plan.net)}, ale velikosti kolem něj o víc než 1 % hůř. `))
+                    : only ? `Jediná možná velikost je bezpečné minimum ${size(p)}: jeho strop ${cz(p.first.cap)} je pod ním. `
+                        : !(nr.top.net > 0) ? `Nejmenší velikost je ${size(p)}; ${ends}. `
+                            : span ? `Posílejte ${size(p)}: ${span}, doporučuji nejmenší; ${ends}. `
+                                : `Nejvíc vynese posílat ${size(p)}; ${ends}. `;
             const bar = `laťka ${cz(p.lambda)} XP za tah = ${cz(pos(v.cutoff, 80))} % z prvních 3 útoků nejlepší velikosti`;
+            // the next raid as the table shows it, in whole turns: the end is chosen on their average (fractions of a turn),
+            // where it gives less than the bar; in whole turns it can give more (the recheck: "další útok by dal méně než
+            // laťku" above its row 10 at 1 352 XP per turn, the bar 1 161)
+            const nx = rows[p.stop], above = !!nx && nx.xp !== null && nx.xpPerTurn >= p.lambda;
+            const byAvg = 'plán ale konec vybírá v průměru celých tahů (ve zlomcích tahu)';
             const verdict = choice + (!hasXp ? ''
                 : p.stop === 0
-                    ? `S touto velikostí nedá ani první útok laťku (${bar}); nevyplatí se.`
+                    ? (above ? `S touto velikostí by první útok v celých tazích dal ~${cz(nx.xpPerTurn)} XP za tah, víc než laťka (${bar}); ${byAvg} a v něm nedá laťku ani první útok; nevyplatí se.`
+                        : `S touto velikostí nedá ani první útok laťku (${bar}); nevyplatí se.`)
                     : `Skončete po <strong>${p.stop}. útoku</strong>: ~<strong>${cz(s.cumXp)} XP</strong>, `
-                      + `ztratíte ~${cz(s.cumLost)} stíhaček, ${cz(s.cumT)} tahů, `
+                      + `ztratíte ~${cz(s.cumLost)} stíhaček, ${cz(s.cumT)} ${tahu(s.cumT)}, `
                       + `<strong>${cz(s.cumRate)} XP za tah</strong>`
-                      + (p.stop < rows.length ? `; další útok by dal méně než laťku (${bar}).` : '.'));
+                      + (!nx ? '.' : above ? `; další útok by v celých tazích dal ~${cz(nx.xpPerTurn)} XP za tah, víc než laťka (${bar}); ${byAvg} a v něm by dal méně.`
+                          : `; další útok by dal méně než laťku (${bar}).`));
             const head = ['Útok', 'Jeho stíhačky / bunkry', 'Jeho bonus', 'Pošlete', 'Podíl armády → připravenost',
                 'Zničíte stíhaček', 'Ztratíte stíhaček', 'XP', 'XP na ztracenou stíhačku', 'Tahy',
                 'XP za tah', 'Celkem XP', 'Celkem tahů', 'Průměr XP za tah'];
             const body = rows.map((r, k) => {
                 const late = k >= p.stop;
+                const low = r.send <= r.min * 1.001;
                 const sendNote = [r.econ ? 'bez útočného generála' : '',
-                    r.atCap ? 'jeho strop' : (r.send <= r.min * 1.001 ? 'minimum' : '')].filter(Boolean).join(', ');
+                    low && r.min > r.cap ? 'minimum (jeho strop je níž)' : r.atCap ? 'jeho strop' : low ? 'minimum' : ''].filter(Boolean).join(', ');
                 const ready = r.share !== null
                     ? `${cz(r.share * 100)} % → ${cz(r.rAfter)} %` : '–';
                 const turns = `${cz(r.cost)} <span class="nalet-sub">(${r.byLoss ? 'náhrada ztrát; ' : ''}2 + ${cz(r.readyTurns)})</span>`;
@@ -1095,8 +1724,10 @@
         /* Every size from the minimum to his cap, each played to the same bar. */
         const sizesTable = (b, p) => {
             if (!b.sweep.length) return '';
-            const list = b.sweep.slice();
+            const list = b.sweep.slice(), nr = b.near, rec = b.sweep[b.bestIdx];
             if (b.own && !list.some(q => Math.abs(q.start - p.start) < 1)) list.push(p);
+            // the size with the most net, when the shown ones are not near it
+            if (nr && nr.top.net > 0 && !list.some(q => Math.abs(q.start / q.first.unit - nr.top.ratio) < 0.005)) list.push(nr.top);
             list.sort((x, y) => x.start - y.start);
             const lo = list[0], none = { cumXp: 0, cumT: 0 };
             const end = q => q.stop ? q.rows[q.stop - 1] : none;
@@ -1104,12 +1735,15 @@
                 'Navíc proti nejmenšímu', `Zisk nad laťkou (XP − ${cz(b.lambda)} × tahy)`];
             const body = list.map(q => {
                 const e = end(q), dx = e.cumXp - end(lo).cumXp, dt = e.cumT - end(lo).cumT;
-                const sg = x => (x > 0 ? '+' : '') + cz(x);
+                // a real minus (−1 tah), signed after rounding: "±0", never "−0" (the recheck: "−0 XP / +1 tah = −0 za tah")
+                const sg = x => { const r = Math.round(x); return (r > 0 ? '+' : r < 0 ? '−' : '±') + cz(Math.abs(r)); };
                 const extra = q === lo ? '–'
-                    : `${sg(dx)} XP / ${sg(Math.round(dt))} ${tahu(Math.round(dt))}` + (dt >= 0.5 ? ` <span class="nalet-sub">= ${cz(dx / dt)} za tah</span>` : '');
-                const cls = [q === b.sweep[b.bestIdx] ? 'nalet-best' : '', b.own && q === p ? 'nalet-own' : ''].filter(Boolean).join(' ');
-                const tag = [q === b.sweep[b.bestIdx] ? 'nejlepší' : '', b.own && q === p ? 'váš začátek' : '',
-                    q.start >= q.first.cap * 0.999 ? 'jeho strop' : ''].filter(Boolean).join(', ');
+                    : `${sg(dx)} XP / ${sg(Math.round(dt))} ${tahu(Math.round(dt))}` + (dt >= 0.5 ? ` <span class="nalet-sub">= ${czm(dx / dt)} za tah</span>` : '');
+                // within 1 % of the best net (each averaged with its neighbours): as good as equal; the smallest of them is recommended
+                const near = !!nr && nr.topAvg.netAvg > 0 && (q.netAvg !== undefined ? q.netAvg : q.net) >= nr.lim;
+                const cls = [q === rec ? 'nalet-best' : near ? 'nalet-near' : '', b.own && q === p ? 'nalet-own' : ''].filter(Boolean).join(' ');
+                const tag = [q === rec ? 'doporučeno' : near ? 'do 1 %' : '', nr && q === nr.top && q !== rec ? 'nejvíc' : '',
+                    b.own && q === p ? 'váš začátek' : '', q.first.min > q.first.cap ? 'minimum (jeho strop je níž)' : q.start >= q.first.cap * 0.999 ? 'jeho strop' : ''].filter(Boolean).join(', ');
                 return `<tr class="${cls}">`
                     + `<td><strong>${cz(q.start)}</strong> <span class="nalet-sub">${cz(q.start / q.first.unit, 2)}×${tag ? ', ' + tag : ''}</span></td>`
                     + (q.stop
@@ -1122,7 +1756,10 @@
                 + `${cz(b.lambda)} XP, tj. ${cz(pos(read().cutoff, 80))} % z toho, co za tah dají první 3 útoky nejlepší velikosti. `
                 + `Každá velikost útočí, dokud útoky dávají aspoň laťku. Víc stíhaček dá víc XP, ale stojí víc tahů `
                 + `(víc ztrát k náhradě, delší dopřipravení); vyplatí se, jen když XP navíc přijdou aspoň za laťku na tah navíc. `
-                + `Zisk nad laťkou = celkem XP − laťka × tahy: o kolik kolo vynese víc, než kdyby každý jeho tah dal jen laťku.</p>`
+                + `Zisk nad laťkou = celkem XP − laťka × tahy: o kolik kolo vynese víc, než kdyby každý jeho tah dal jen laťku. `
+                + `Zisk každé velikosti porovnávám zprůměrovaný s velikostmi do ±${cz(nr ? nr.win : 0.03, 2)}× jeho síly kolem ní: mezi sousedními velikostmi kolísá o desetiny % (kde útoky narazí na jeho strop, kde kolo skončí). `
+                + `Velikosti, které takhle vyjdou do 1 % od nejlepší, jsou podbarvené: vyjdou nastejno (tak přesné zákony nejsou), proto doporučuji nejmenší z nich – ztratíte s ní nejméně stíhaček. `
+                + (nr && nr.step > 0 ? `Vybírám z jemnější řady (po ${cz(nr.step, 2)}× jeho síly), tabulka ukazuje jen některé velikosti.` : '') + '</p>'
                 + `<div class="nalet-scroll"><table class="vis_tbl nalet-plan nalet-sizes"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${body}</table></div>`;
         };
 
@@ -1139,19 +1776,32 @@
             });
             const msg = document.getElementById('planImportMsg');
             const rh = got.rH0 !== undefined && got.rH0 < 100
-                ? ` Jeho připravenost na kartě Bonus je ${czr(got.rH0)} %: jeho taktickou obranu počítám při 100 % (${czPct(got.hisPct)}), připravenost jde do kola níže.` : '';
+                ? ` Jeho připravenost na kartě Bonus je ${czr(got.rH0)} %: jeho taktickou obranu počítám při 100 % (${czPct1(got.hisPct)}) a připravenost jde do pole „Jeho připravenost“; počítají s ní oba plánovače.` : '';
             if (msg) msg.textContent = n
-                ? `Načteno ${n} hodnot z karty Bonus.${rh} Zkontrolujte jeho taktickou obranu: karta Bonus započte jeho generála a pokroky, `
+                ? `${n === 1 ? 'Načtena 1 hodnota' : n <= 4 ? `Načteny ${n} hodnoty` : `Načteno ${n} hodnot`} z karty Bonus.${rh} Zkontrolujte jeho taktickou obranu: karta Bonus započte jeho generála a pokroky, `
                     + 'jen když je tam zaškrtnete (u .ghosta bez nich +161,8 % místo +465 %), a týl s nočním na ní závisí nejvíc.'
                 : 'Na kartě Bonus není vložená zpráva z rozvědky.';
             render();
             if (round) round.now();
         });
+        if (movedRH !== null) {
+            const msg = document.getElementById('planImportMsg');
+            if (msg) msg.textContent = `Jeho připravenost ${czr(movedRH)} %, uloženou dřív u formuláře kola, jsem přesunul do pole „Jeho připravenost“ ve formuláři náletu; platí pro oba plánovače.`;
+        }
         form.addEventListener('input', render);
         form.addEventListener('change', render);
         form.addEventListener('submit', e => e.preventDefault());
+        // the round form's units set the army's least size here too
+        if (round) { round.form.addEventListener('input', render); round.form.addEventListener('change', render); }
         render();
     }
+
+    /* The army raised to your units, and the drop with it (planRound's
+     * armyRaised: from, to, drop, dropTo). where: where those units are
+     * entered. */
+    const armyText = (a, where) => `Vaše armáda celkem (${cz(a.from)}) je menší než vaše stíhačky, mechové a tanky${where} (${cz(a.to)}): počítám s ${cz(a.to)}. `
+        + `Zadaný pokles ${cz(a.drop, 1)} na 10 % armády platí pro armádu ${cz(a.from)}, proto ho úměrně zvedám na ${cz(a.dropTo, 1)}: stejný útok tak ubere stejně připravenosti. `
+        + 'Zadejte celou armádu i s bunkry a k ní pokles změřený na ní.';
 
     /* ------------------------------------------- planner: the combined round */
 
@@ -1163,18 +1813,24 @@
     /* "po náletech", "po týlech a nočních" */
     const AFTER_CZ = { T: 'týlech', N: 'nočních', A: 'náletech' };
     const FAM_CZ = { A: 'nálet', TA: 'týl + nálet', N: 'noční', TN: 'týl + noční', NA: 'noční + nálet', TNA: 'všechny tři', T: 'týl' };
+    /* the same in a sentence ("Nejlepší z nich je …") */
+    const FAM_SENT = Object.assign({}, FAM_CZ, { TNA: 'kombinace všech tří typů' });
     /* a count of units or plans: 1 tank, 3 tanky, 5 tanků (as printed, so 0,4 is 0) */
     const FORMS = {
         T: ['tank', 'tanky', 'tanků'], N: ['mech', 'mechy', 'mechů'], A: ['stíhačka', 'stíhačky', 'stíhaček'],
         X: ['voják', 'vojáci', 'vojáků'], B: ['bunkr', 'bunkry', 'bunkrů'], Z: ['základna', 'základny', 'základen'],
-        plan: ['plán', 'plány', 'plánů'],
+        plan: ['plán', 'plány', 'plánů'], bod: ['bod', 'body', 'bodů'],
     };
     const plural = (n, f) => { const a = Math.abs(Math.round(n)); return f[a === 1 ? 0 : a >= 2 && a <= 4 ? 1 : 2]; };
     const units = (n, k) => `${cz(n)} ${plural(n, FORMS[k])}`;
     const r100 = v => Math.round(v / 100) * 100;
     const czx = v => cz(v, Math.abs(v * 10 - Math.round(v * 10)) < 1e-6 ? 1 : 2);   // 1,2 / 1,34
     const czr = v => cz(v, Math.abs(v - Math.round(v)) < 1e-9 ? 0 : 1);             // 68 / 68,5
-    const czm = (v, d) => (v < 0 ? '−' : '') + cz(Math.abs(v), d);                  // a real minus: −2 135
+    /* a real minus: −2 135; signed after rounding, so never "−0" (the recheck: "−0 za tah") */
+    const czm = (v, d) => { const t = cz(Math.abs(v), d); return (v < 0 && /[1-9]/.test(t) ? '−' : '') + t; };
+    const czPct1 = v => { const t = czr(Math.abs(v)); return (v < 0 && t !== '0' ? '−' : '+') + t + ' %'; };   // +161,8 % / −20 %
+    /* "s 29 100 tanky / mechy / stíhačkami" (instrumental plural) */
+    const INSTR_CZ = { T: 'tanky', N: 'mechy', A: 'stíhačkami' };
     const upper = t => t.charAt(0).toUpperCase() + t.slice(1);
     /* after "do" (genitive): do 1 tahu, do 3 tahů */
     const tahuDo = n => (n === 1 || !Number.isInteger(n) ? 'tahu' : 'tahů');
@@ -1182,7 +1838,37 @@
     const polCz = (type, pol) => type === 'T' ? (pol === 'all' ? 'všechny tanky' : 'minimum')
         : pol === 'all' ? (type === 'N' ? 'všechny mechy' : 'všechny stíhačky')
             : pol === 'cap' ? 'jeho strop' : pol === 'sat' ? 'strop jeho ztrát' : `${czx(pol)}× jeho síly`;
-    const planText = p => p.blocks.map(b => `${b.n}× ${TYPE_CZ[b.type]} (${polCz(b.type, b.pol)})`).join(', pak ');
+    /* A block's send in words, from its raids when they are known (rows): every
+     * raid at the minimum is "minimum 1,2× jeho síly" (long, in the verdict:
+     * "; jeho strop je níž" where his strop is below it, ", přepočítané každý
+     * útok" for a noční), unless the size asked for is that minimum anyway; a
+     * size held from the block's first raid (a multiple, or all your units)
+     * and cut to his 16 % cap (nálet) or his loss caps (noční) in every raid is
+     * "jeho strop" / "strop jeho ztrát", in some ", nejvýš jeho strop" / ",
+     * nejvýš strop jeho ztrát" (the recheck: "7× noční (1,5× jeho síly)" sent
+     * 1,28× down to 1,22×, his loss caps). Without rows (or a týl): the policy. */
+    const blockHow = (type, pol, rows, c, long) => {
+        const base = polCz(type, pol);
+        if (type === 'T' || !rows || !rows.length || !c) return base;
+        const min = `minimum ${czx(c.margin)}× jeho síly`;
+        // his strop (nálet: his 16 % cap; noční: his loss caps) below the minimum in a raid
+        const capLow = r => (type === 'A' ? r.cap : r.sat) < r.min * 0.999;
+        if (rows.every(r => r.send <= r.min * 1.001)) {
+            const below = rows.every(capLow);
+            if (typeof pol === 'number' && pol >= c.margin - 1e-9 && !below) return base;   // (the multiple is the minimum)
+            if (pol === 'all') return base;
+            return min + (!long ? '' : type === 'N' ? ', přepočítané každý útok' : below ? '; jeho strop je níž' : '');
+        }
+        if (pol === 'cap' || pol === 'sat') return base;
+        const held = pol === 'all' ? c.have[type] : pol * rows[0].unit;
+        const cut = r => r.send < held * 0.999 && r.send < c.have[type] - 1e-6
+            && (type === 'A' ? r.atCap || (capLow(r) && r.send <= r.min * 1.001) : r.send <= r.sat * 1.001 || (capLow(r) && r.send <= r.min * 1.001));
+        const k = rows.filter(cut).length, cap = type === 'A' ? 'jeho strop' : 'strop jeho ztrát';
+        return k === 0 ? base : k === rows.length ? cap : `${base}, nejvýš ${cap}`;
+    };
+    /* "9× nálet (1,2× jeho síly), pak …"; with the plan's run, each block's
+     * send as its raids show it (blockHow) */
+    const planText = (p, run, c) => p.blocks.map((b, bi) => `${b.n}× ${TYPE_CZ[b.type]} (${blockHow(b.type, b.pol, run ? run.rows.filter(r => r.block === bi) : null, c, false)})`).join(', pak ');
 
     /* The round form: debounced, since a plan tries tens of thousands of rounds.
      * The same inputs are not planned twice ('change' follows 'input' when you
@@ -1192,6 +1878,8 @@
         const out = document.getElementById('roundOut');
         if (!form || !out) return null;
         const store = formStore(form, ROUND_KEY);
+        // the line above the nálet planner's verdict, when the round below says otherwise
+        const note = document.getElementById('planRoundNote');
         let timer = null, open = false, last = '';
         const render = () => {
             clearTimeout(timer); timer = null;
@@ -1202,14 +1890,76 @@
             const key = JSON.stringify(v);
             if (key === last) return;
             last = key;
-            out.innerHTML = roundHtml(planCombined(v), v, open);
+            const res = planCombined(v);
+            out.innerHTML = roundHtml(res, v, open);
+            if (note) { const t = planNote(res); note.innerHTML = t; note.hidden = !t; }
         };
         const later = () => { clearTimeout(timer); timer = setTimeout(render, 300); };
         [plan.form, form].forEach(f => { f.addEventListener('input', later); f.addEventListener('change', later); });
         form.addEventListener('input', () => store.save());
         form.addEventListener('submit', e => e.preventDefault());
         timer = setTimeout(render, 30);   // after the page has shown
-        return { form, now: render };
+        const units = () => { const u = {}; ['myJ', 'myM', 'myT'].forEach(k => { if (form.elements[k]) u[k] = form.elements[k].value; }); return u; };
+        return { form, now: render, units };
+    }
+
+    /* The line above the nálet planner's verdict when the round below
+     * recommends something else: týl or noční, other nálety, or you have fewer
+     * jets than the planner sends. '' otherwise: only nálet (the round is the
+     * planner's plan), or the round plays the planner's raids. The planner's
+     * raids are quoted as the round counts them, "podle zákonů kola" when that
+     * differs from its own numbers (a review: "vynese víc" next to a higher net
+     * of the planner's own), and with a turn limit as its first raids that fit
+     * it (the recheck: "tento plán náletu dá ~103 326 XP za 44 tahů" were 9 of
+     * its 14 raids). Differences of nets as shown, rounded. */
+    function planNote(res) {
+        if (!res || res.noXp) return '';
+        const { c, plan, run, np } = res, lam = res.lambda;
+        const bar = `(${cz(lam)} XP za tah, z nejlepšího plánu jakéhokoli typu)`;
+        const what = () => `${planText(plan, run, c)}, ~${cz(run.xp)} XP za ${cz(run.turns)} ${tahu(run.turns)}, zisk ${czm(run.net)}`;
+        if (np && np.why === 'myJ') {
+            // fewer jets than the planner sends: the round's nálet alone with yours, nálety only after other raids, or no
+            // nálet at all; and a týl or noční winner that pays, as without the shortfall (the recheck: "nálet tak nejde"
+            // above a round playing 12 nálety after týls, and nothing about its týl and noční)
+            const a = res.families[0].plan, hasA = !!plan && plan.blocks.some(b => b.type === 'A');
+            let t = `Máte ${cz(c.myJ)} stíhaček (pole „Vaše stíhačky“ v kole níže); tento plán jich posílá až ${cz(r100(np.maxSend))}: `
+                + (a ? 'samotné nálety kolo níže počítá s vašimi.' : hasA ? 'samotné nálety s nimi nejdou, kolo níže hraje nálety až po jiných útocích.'
+                    : 'nálet tak nejde (viz kolo níže).');
+            if (plan && plan.key !== 'A' && run.net > 0) {
+                const d = a ? Math.round(run.net) - Math.round(a.net) : null, alone = a ? `; samotné nálety s vašimi stíhačkami zisk ${czm(a.net)}` : '';
+                t += d === null ? ` Kolo níže doporučuje ${what()} (laťka kola ${cz(lam)} XP za tah, z nejlepšího plánu jakéhokoli typu).`
+                    : d > 0 ? ` Celé kolo níže vynese víc nad laťkou kola ${bar}: ${what()}${alone}.`
+                        : ` Kolo níže doporučuje i jiné útoky než nálety (laťka kola ${cz(lam)} XP za tah, z nejlepšího plánu jakéhokoli typu): ${what()}${alone}`
+                            + (run.turns < a.turns - 1e-9 ? ', do desetiny tahu stejně, vyhrává méně tahů.' : '.');
+            }
+            return t;
+        }
+        if (!np || np.mode !== 'round' || !plan || plan.same) return '';
+        const q = np.same, at = q ? np.ownAt(q.n) : null;
+        const by = !!q && (cz(q.xp) !== cz(at.xp) || q.turns !== at.turns) ? ' podle zákonů kola' : '';
+        // (the raids of the planner's plan that fit the turn limit by the round's count, or the whole plan)
+        const lim = `do ${cz(c.maxTurns)} ${tahuDo(c.maxTurns)}`;
+        const who = !q ? '' : q.cut ? `${firstOf(q.n)} (${lim})` : 'tento plán náletu', verb = q && q.cut ? verbDa(q.n) : 'dá';
+        if (!(run.net > 0)) {
+            // nothing pays at the round's bar (laťka from 100 %): neither do the planner's raids (with a turn limit, those that fit)
+            const what0 = !q ? '' : !q.cut ? who : q.n === 1 ? `${firstOf(1)}, který se vejde ${lim}` : `${firstOf(q.n)}, které se vejdou ${lim}`;
+            return q ? `Při laťce kola ${bar} se nevyplatí nic, ani ${what0} (${by ? 'podle zákonů kola ' : ''}~${cz(q.xp)} XP za ${cz(q.turns)} ${tahu(q.turns)}, zisk ${czm(q.net)}).` : '';
+        }
+        // ('zero', a raid not possible by the round's laws, none of it within the turn limit: the round says why)
+        if (!q) return plan.key === 'A' ? '' : `Celé kolo níže vynese víc nad laťkou kola ${bar}: ${what()}.`;
+        const quote = `; ${who} ${verb}${by} ~${cz(q.xp)} XP za ${cz(q.turns)} ${tahu(q.turns)}, `
+            + (q.net > 0 ? `zisk ${czm(q.net)}` : `při ní se nevyplatí (${czm(q.net)})`);
+        const d = Math.round(run.net) - Math.round(q.net);
+        if (plan.key === 'A') {
+            // other nálety: more than 1,5 turns' worth better, or the planner's raids would hand the win to týl or noční
+            const more = d > res.tol ? `, nad laťkou kola ${bar} o ${cz(d)} XP víc (${cz(d / lam, 1)} tahu při laťce)` : '';
+            return `Kolo níže hraje samotné nálety jinak${more}: ${what()}${quote}. Proč, vysvětluje kolo níže.`;
+        }
+        // týl or noční: more by more than a tenth of a turn's worth, or within it (on fewer turns, when it has fewer)
+        const head = d > res.tol ? `Celé kolo níže vynese víc ${run.xp > q.xp ? 'celkem i ' : ''}nad laťkou kola ${bar}`
+            : `Kolo níže doporučuje i jiné útoky než nálety (laťka kola ${cz(lam)} XP za tah, z nejlepšího plánu jakéhokoli typu)`;
+        const tie = d <= res.tol && run.turns < q.turns - 1e-9 ? ': do desetiny tahu stejně, vyhrává méně tahů' : '';
+        return `${head}: ${what()}${quote}${tie}.`;
     }
 
     /* Why a type (or a family of types) has no plan, in words. w: { type, why }
@@ -1240,7 +1990,7 @@
                 return parts.join(', ');
             }
             return `na jeho začátku aspoň ${cz(r100(i.need0))} ${u}`
-                + (i.low < i.need0 * 0.995 ? ` (po ${t === 'T' ? 'náletech nebo nočním' : 'jiných útocích'} nejméně ${cz(r100(i.low))})` : '');
+                + (i.low < i.need0 * 0.995 ? ` (po ${t === 'T' ? 'náletech nebo nočních' : 'jiných útocích'} nejméně ${cz(r100(i.low))})` : '');
         };
         switch (why) {
             case 'xp': return 'bez obou prestiží (vaší a jeho) nespočítám XP';
@@ -1257,29 +2007,228 @@
         }
     }
 
-    /* Why the nálet alone here is not the nálet planner's plan above. */
-    function pinText(res) {
-        const pin = res.pin, c = res.c;
-        if (!pin || (!pin.why && pin.pinned) || pin.why === 'zero') return '';
-        if (pin.why === 'rH') return `Samotné nálety počítám při jeho připravenosti ${czr(res.s0.rH)} %; plánovač náletu výše s ní nepočítá (bere 100 %), proto se liší.`;
-        if (pin.why === 'myJ') return `Plánovač náletu výše posílá až ${cz(r100(pin.maxSend))} stíhaček, máte ${cz(c.myJ)}: samotné nálety tu počítám s vašimi stíhačkami.`;
-        const n = pin.n, k = pin.plan ? pin.plan.n : 0, a = res.nalet && res.nalet.plan, turns = pin.why === 'turns';
-        let out = '';
-        if (turns) {
-            const T = res.nb.run.rows[n - 1].cumT;
-            out = `Plán náletu výše (${n} ${utoku(n)}, ${cz(T)} ${tahu(T)}) se nevejde do ${cz(c.maxTurns)} ${tahuDo(c.maxTurns)}`
-                + (!k ? '.' : pin.pinned ? `: samotné nálety tu mají jen ${k} ${utoku(k)}.` : `; do limitu ${k} ${utoku(k)},`);
-        } else out = `Plán náletu výše (${k}× nálet, ${polCz('A', res.naletRatio)}) dá`;
-        if (k && !pin.pinned && a) {
-            // the search's nálet alone nets more in whole turns: say why the planners differ
-            const why = [res.barOf === 'nalet' ? '' : `má laťku ${cz(res.nb.lambda)} ze samotných náletů`, 'vybírá ve zlomcích tahu',
-                turns ? 'nezná limit tahů' : ''].filter(Boolean);
-            out += ` v celých tazích ~${cz(pin.xp)} XP za ${cz(pin.turns)} ${tahu(pin.turns)}, při laťce ${cz(res.lambda)} zisk ${czm(pin.net)}. `
-                + `Samotné nálety tu proto jsou ${planText(a)}: ~${cz(a.xp)} XP za ${cz(a.turns)} ${tahu(a.turns)}, zisk ${czm(a.net)} `
-                + `(plánovač náletu výše ${why.length > 1 ? why.slice(0, -1).join(', ') + ' a ' + why[why.length - 1] : why[0]}).`;
+    /* Why the nálet alone here is not the nálet planner's plan above: what
+     * that planner was told or how it chooses (np.causes; 'acct', the round's
+     * own count of the same raids, is a sentence of its own: acctWhy and
+     * acctPart below). */
+    const CAUSE_CZ = {
+        start: np => `vychází z vašeho začátku ${cz(np.start)} stíhaček („Začít s“)`,
+        raids: np => `má nejvýš ${np.raidsMax} ${utoku(np.raidsMax)} („Počet útoků“)`,
+        ready: () => 'posílá, co zbylo („nedoplňovat“)',
+        turns: () => 'nezná limit tahů',
+        bar: (np, res) => `má laťku ${cz(res.nb.lambda)} ze samotných náletů`,
+        frac: () => 'vybírá ve zlomcích tahu',
+    };
+    const andList = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' a ' + l[l.length - 1] : l[0];
+    /* "jeho první útok", "jeho první 3 útoky", "jeho prvních 5 útoků" */
+    const firstK = k => (k === 1 ? 'jeho první útok' : k <= 4 ? `jeho první ${k} útoky` : `jeho prvních ${k} útoků`);
+    /* "první útok tohoto plánu náletu", "první 3 útoky …", "prvních 5 útoků …" */
+    const firstOf = k => (k === 1 ? 'první útok' : k <= 4 ? `první ${k} útoky` : `prvních ${k} útoků`) + ' tohoto plánu náletu';
+    /* the verb after a count of raids: "1 útok dá", "3 útoky dají", "7 útoků dá" (from 5 the singular, as "dalších 13
+     * plánů dá"; the recheck: "jeho prvních 7 útoků dají") */
+    const verbDa = k => (k >= 2 && k <= 4 ? 'dají' : 'dá');
+    /* The round's own count of the planner's raids against the planner's,
+     * in words: what it plays between the raids that the planner does not
+     * (np.played: the turns the planner plays less those it counts; the
+     * recheck: "počká, až se vyrobí ztracené stíhačky" above fewer turns) and
+     * what that does. part: the XP and turns of the same raids by the round
+     * against the planner's ("dají o 17 % méně XP a zaberou o 1 tah víc"). */
+    const acctPart = (q, at) => {
+        const pct = 100 * Math.abs(q.xp - at.xp) / at.xp, dt = q.turns - at.turns, out = [];
+        const p = cz(pct, pct < 9.95 ? 1 : 0);
+        if (p !== cz(0, 1) && p !== '0') out.push(`dají o ${p} % ${q.xp < at.xp ? 'méně' : 'víc'} XP`);
+        if (dt) out.push(`zaberou o ${cz(Math.abs(dt))} ${tahu(dt)} ${dt > 0 ? 'víc' : 'méně'}`);
+        return out.join(' a ');
+    };
+    const acctWhy = (np, subj) => (np.played <= 0 ? `${subj ? 'kolo ' : ''}mezi útoky odehraje i tahy náhrady ztrát, které plánovač jen připočte`
+        : `${subj ? 'kolo ' : ''}nečeká mezi útoky na stíhačky pro větší další útok jako plánovač, který z těch tahů připočte jen náhradu ztrát`);
+    /* The note on the nálet planner's plan in the round (planCombined's np):
+     * only nálet, the round is that plan and says only what the turn limit
+     * cuts; else the planner's raids are played by the round's laws, and when
+     * they are the nálet alone the note says how those numbers differ from the
+     * planner's own (a turn or 1 % XP) and why (acctWhy); when they are not,
+     * why, quoting only the families table's rows or naming the plan (the
+     * recheck: a net no row showed): more than 1,5 turns' worth below the best
+     * nálet alone (tol; the round's own count first when it alone is why),
+     * not paying where the best does (pays), the winner's type (type), nothing
+     * paying with a nálet alone the winner (none), or that they cannot be
+     * played (more jets than you have, the turn limit, a raid). */
+    function npText(res) {
+        const np = res.np, c = res.c, a = res.nalet && res.nalet.plan, lam = res.lambda;
+        if (!np) return '';
+        if (np.why === 'myJ') {
+            // (the nálet alone with your jets; else nálety only after other raids, in a plan of the round or none - the
+            // recheck: "samotné nálety tu počítám s vašimi stíhačkami" where they were not possible)
+            const anyA = res.families.some(f => (f.bits & BIT.A) && f.plan);
+            return `Plánovač náletu výše posílá až ${cz(r100(np.maxSend))} stíhaček, máte ${cz(c.myJ)}: `
+                + (a ? 'samotné nálety tu počítám s vašimi stíhačkami.' : `samotné nálety s nimi nejdou${anyA ? ', nálety jdou až po jiných útocích' : ''}.`);
+        }
+        const n = np.n, limit = `do ${cz(c.maxTurns)} ${tahuDo(c.maxTurns)}`;
+        if (np.mode !== 'round') {
+            // only nálet: the planner's raids that fit the turn limit by its count, or none of them
+            if (np.why === 'zero' || (np.own && !np.own.cut)) return '';
+            const TT = np.ownAt(n).turns, head = `Plán náletu výše (${n} ${utoku(n)}, ${cz(TT)} ${tahu(TT)}) se nevejde ${limit}`;
+            return head + (np.own ? `: samotné nálety tu mají jen ${np.own.n} ${utoku(np.own.n)}.` : '.');
+        }
+        const what = p => `${planText(p, p === a ? res.nalet.run : null, c)}: ~${cz(p.xp)} XP za ${cz(p.turns)} ${tahu(p.turns)}, zisk ${czm(p.net)}`;
+        if (np.why === 'zero') {
+            // it stops at 0 raids at its own bar (its start, or fractions of a turn): what the nálet alone is at the round's
+            if (!(a && a.net > 0)) return '';
+            const head = res.nb.own ? `Plán náletu výše s vaším začátkem ${cz(res.nb.plan.start)} stíhaček („Začít s“) nedá svou laťku ani prvním útokem`
+                : 'Plán náletu výše nedá svou laťku ani prvním útokem (počítá ve zlomcích tahu)';
+            return `${head}; při laťce kola ${cz(lam)} tu samotné nálety jsou ${what(a)}.`;
+        }
+        if (np.step) {
+            return `Plán náletu výše (${n}× nálet) podle zákonů kola celý zahrát nejde: ${np.step > 1 ? `po ${np.step - 1}. útoku mu podle nich nezbudou žádné stíhačky` : 'podle nich nemá žádné stíhačky'}`
+                + (a ? `; samotné nálety tu jsou ${what(a)}.` : '.');
+        }
+        const q = np.same;
+        if (!q) return `Plán náletu výše (${n} ${utoku(n)}) se podle zákonů kola nevejde ${limit}.`;
+        const at = np.ownAt(q.n), j = q.n;
+        const cut = q.cut ? `Plán náletu výše (${n} ${utoku(n)}) se podle zákonů kola nevejde ${limit}` : '';
+        if (np.shown === 'same') {
+            // the nálet alone is the planner's raids: what the turn limit leaves, and the round's numbers against its own
+            const parts = [];
+            if (cut) parts.push(`${cut}: samotné nálety tu jsou ${firstK(j)}.`);
+            if (np.differ) {
+                // what moves the numbers (the recheck: "počká, až se vyrobí ztracené stíhačky" above fewer turns, and
+                // 5 % less XP in the same turns, unexplained)
+                const xp = q.xp < at.xp - 0.5 ? 'méně' : q.xp > at.xp + 0.5 ? 'víc' : '';
+                parts.push(`Útoky plánu náletu výše kolo počítá se svými tahy: ${acctWhy(np, false)}. `
+                    + (np.played <= 0 ? 'V nich se vaše připravenost dál obnovuje a vaše prestiž roste o vyrobené stíhačky'
+                        : 'Vaše připravenost i prestiž tak podle kola mezi útoky rostou méně')
+                    + (xp ? `, takže útoky dají ${xp} XP` : '')
+                    + `: podle kola ~${cz(q.xp)} XP za ${cz(q.turns)} ${tahu(q.turns)}, podle plánovače náletu výše${q.cut ? ` po ${j}. útoku` : ''} ~${cz(at.xp)} XP za ${cz(at.turns)} ${tahu(at.turns)}.`);
+            }
+            return parts.join(' ');
+        }
+        if (!a) return '';
+        // the planner's raids by the round's laws, named, and its own numbers when they differ
+        const quoteQ = (cut ? `${cut}; ${firstK(j)} ${verbDa(j)} podle nich` : `Útoky plánu náletu výše (${j}× nálet, ${polCz('A', res.naletRatio)}) dají podle zákonů kola`)
+            + ` ~${cz(q.xp)} XP za ${cz(q.turns)} ${tahu(q.turns)}, zisk ${czm(q.net)}`
+            + (np.differ ? ` (plánovač náletu výše jim počítá ~${cz(at.xp)} XP za ${cz(at.turns)} ${tahu(at.turns)})` : '');
+        const lt = (x, y) => Math.round(x) < Math.round(y);
+        // what the planner was told or how it chooses; the round's own count of the same raids first when it alone is why
+        // (by the planner's own numbers they would stand for the nálet alone), else last (the recheck: 17 % less XP by
+        // the round's laws, while the page named only the planner's bar and fractions of a turn)
+        const causes = () => {
+            const l = np.causes || ['frac'], rest = l.filter(x => x !== 'acct');
+            const part = l.includes('acct') ? acctPart(q, at) : '', first = !!part && l[0] === 'acct';
+            const pl = rest.length ? `Plánovač náletu výše ${first ? 'navíc ' : ''}${andList(rest.map(x => CAUSE_CZ[x](np, res)))}` : '';
+            if (!part) return pl ? ` ${pl}.` : '';
+            const ac = `${acctWhy(np, true)}, a podle kola tak tytéž útoky ${part}`;
+            return first ? ` Hlavně proto, že ${ac}.${pl ? ` ${pl}.` : ''}` : ` ${pl}; ${ac}.`;
+        };
+        if (np.reason === 'tol') {
+            // (the row is the fewest turns within a tenth of a turn's worth of the best nálet alone, which the 1,5 turns
+            // are measured from: the recheck read "o 1 662 XP (1,4 tahu při laťce) víc")
+            const d = Math.round(a.net) - Math.round(q.net), dt = d / lam;
+            const best = dt < PIN_TOL - 1e-9 ? '; nejlepší samotné nálety (do desetiny tahu stejně, ale za víc tahů) dají o víc než 1,5 tahu při laťce víc než útoky plánu' : '';
+            return `${quoteQ}. Samotné nálety tu proto jsou ${what(a)}, o ${cz(d)} XP (${cz(dt, 1)} tahu při laťce) víc${best}.` + causes();
+        }
+        // (within 1,5 turns' worth, but below the round's bar where the best nálet alone pays: that is the reason, not how much)
+        if (np.reason === 'pays') return `${quoteQ}: laťku kola nedají, nejlepší samotné nálety ano. Samotné nálety tu proto jsou ${what(a)}.` + causes();
+        if (np.reason === 'type' && np.other) {
+            if (np.side === 'A') {
+                // a nálet alone wins, but with the planner's raids standing for it a plan with týl or noční would
+                // (the plan by its blocks when the families table shows another plan of its family)
+                const o = np.other, name = o.row ? `${FAM_SENT[o.key]} (zisk ${czm(o.net)})` : `${planText({ blocks: o.blocks }, null, c)}, zisk ${czm(o.net)}`;
+                return `${quoteQ}; s nimi místo nejlepších samotných náletů by vyhrál plán s týlem či nočním, ${name}`
+                    + (lt(o.net, q.net) ? ', protože při skoro shodě rozhoduje méně tahů' : '') + '. '
+                    + `Nejlepší samotné nálety, ${planText(a, res.nalet.run, c)}, dají zisk ${czm(a.net)} a vyhrají i nad ním`
+                    + (lt(a.net, o.net) ? ' (do desetiny tahu stejně, vyhrává méně tahů)' : '') + ': samotné nálety tu proto jsou ty.';
+            }
+            // a plan with týl or noční wins (the one shown, after a týl split too), but with the planner's raids a nálet alone would
+            const w = res.plan;
+            return `${quoteQ}; s nimi místo nejlepších samotných náletů by vyhrály samotné nálety`
+                + (lt(q.net, w.net) ? ' (při skoro shodě rozhoduje méně tahů)' : '') + '. '
+                + `${upper(FAM_SENT[w.key])} (zisk ${czm(w.net)}) ale porazí i nejlepší samotné nálety, ${planText(a, res.nalet.run, c)}, které dají zisk ${czm(a.net)}`
+                + (lt(w.net, a.net) ? ' (do desetiny tahu stejně, vyhrává méně tahů)' : '') + ': o druhu útoků rozhodují všechny plány kola.';
+        }
+        // nothing pays and a nálet alone is the plan with the most XP per turn (of those with at least 3 raids, when theirs is
+        // more and they have fewer)
+        const fewer = q.xp / q.turns > res.run.rate + 1e-9 && q.n < 3 && res.plan.raids >= 3;
+        return `${quoteQ}; laťku kola nedají ani ony, a když se nevyplatí nic, ukazuji plán s nejvíc XP za tah${fewer ? ' z plánů s aspoň 3 útoky' : ''}.`;
+    }
+
+    /* "po 10 náletech", "po 1 týlu", "po 3 nočních", "po 12 útocích" (types mixed) */
+    const PO_CZ = { A: ['náletu', 'náletech'], T: ['týlu', 'týlech'], N: ['nočním', 'nočních'], X: ['útoku', 'útocích'] };
+    /* types mixed: "po 13 náletech a 6 týlech" (in the order played) */
+    const poCz = (k, types) => {
+        const order = Array.from(new Set(types)), n = t => types.filter(x => x === t).length;
+        if (!order.length) return `po ${k} ${PO_CZ.X[k === 1 ? 0 : 1]}`;
+        return 'po ' + andList(order.map(t => `${n(t)} ${PO_CZ[t][n(t) === 1 ? 0 : 1]}`));
+    };
+    const PL_CZ = { A: 'nálety', T: 'týly', N: 'noční' };
+    /* What playing the týl earlier (the nálet block split around it) gives,
+     * against the plan (planCombined's split). */
+    const splitClause = (res, sp) => {
+        if (!sp || !sp.best) return '';
+        const d = sp.best.net - sp.baseNet;
+        if (sp.adopt) return `; takhle dřív vynese o ${cz(d)} XP víc nad laťkou, než kdyby šel až po všech ${sp.n} náletech`;
+        return d <= 0 ? `; dřív zahraný (zbylé nálety po něm) by vynesl o ${cz(-d)} XP méně nad laťkou`
+            : `; dřív zahraný by vynesl jen o ${cz(d)} XP víc (míň než desetina tahu)`;
+    };
+    /* The lines under the round's verdict (2-4 sentences; nocText adds the best noční): why a týl or noční
+     * comes only after other raids (what it needs at his start, when it first
+     * becomes possible, what you have), the raids at a block's end that give
+     * less than the bar and what they do for the blocks after them, and from
+     * when a týl after nálety is possible (planCombined's explain and split). */
+    function explainText(res, items, split, run) {
+        const lam = res.lambda, out = [];
+        items.filter(x => x.kind === 'late' && x.k !== null).forEach(x => {
+            let t = `${upper(TYPE_CZ[x.type])} jde až ${poCz(x.k, x.before)}${x.tag ? ` (${x.tag})` : ''}: na jeho začátku potřebuje ${cz(r100(x.need0))} ${UNIT_CZ[x.type]}, `
+                + `po nich ${cz(Math.min(r100(x.needK), x.have))}; máte ${cz(x.have)}`;
+            if (x.own > x.k) t += `. Plán ho hraje až po ${x.own}. útoku, kdy stačí ${cz(r100(x.needOwn))}`;
+            if (x.type === 'T') t += splitClause(res, split);
+            out.push(t + '.');
+        });
+        // a týl possible from his start, played after nálety
+        const ft = run && run.rows.find(r => r.type === 'T');
+        if (split && split.first === 0 && ft && !items.some(x => x.kind === 'late' && x.type === 'T')) {
+            out.push(`Týl jde už od začátku (potřebuje ${cz(r100(split.need0))} tanků, máte ${cz(res.c.have.T)}); plán ho hraje po ${ft.i - 1}. útoku${splitClause(res, split)}.`);
+        }
+        items.filter(x => x.kind === 'tail').forEach(x => {
+            const one = x.n === 1;
+            const who = one ? `${x.from}. útok (${TYPE_CZ[x.type]})` : `útoky ${x.from}.–${x.to}. (${PL_CZ[x.type]})`;
+            const why = [];
+            // first: the next block is possible only after one of these raids
+            const e = x.enables;
+            if (e) why.push(`teprve po ${one ? 'něm' : `${e.k}. útoku`} stačí vašich ${cz(e.have)} ${UNIT_CZ[e.type]} na ${TYPE_CZ[e.type]}`);
+            if (x.cut > 0.005) why.push(`jeho obrana pak bude o ${cz(100 * x.cut)} % nižší`);
+            if (x.bank > 0.5) why.push(`výroba ${one ? 'jeho' : 'jejich'} tahů jde do zásoby (~${cz(x.bank, 1)} tahu) na pozdější náhradu ztrát`);
+            out.push(`${upper(who)} ${one ? 'dává sám' : 'dávají samy'} jen ~${cz(x.xp / x.turns)} XP za tah (laťka ${cz(lam)}); plán ${one ? 'ho' : 'je'} hraje, `
+                + `protože ${why.length ? andList(why) : `další bloky s ${one ? 'ním' : 'nimi'} vyjdou lépe`}.`);
+        });
+        return out.slice(0, 4);
+    }
+
+    /* The best plan with noční under a winner without it (planCombined's
+     * nocni): when its noční first goes (naming its family, unless items, the
+     * explained family's own, already say it) and what a noční costs in your
+     * readiness. */
+    function nocText(res, n, items) {
+        if (!n) return [];
+        const out = [], tag = items ? '' : `${FAM_SENT[n.key]}, zisk ${czm(n.net)}`;
+        const late = items ? items.find(x => x.kind === 'late' && x.type === 'N' && x.k !== null) : n.late && n.late.k !== null ? n.late : null;
+        if (late && !items) out.push(...explainText(res, [Object.assign({}, late, { tag })], null, null));
+        const r = n.row, d = r.rAfter === null ? 0 : r.rBefore - r.rAfter;
+        if (d >= 0.5) {
+            out.push(`${late || !tag ? 'Jeden noční' : `Noční (${tag})`} s ${cz(r100(r.send))} ${INSTR_CZ.N} (${cz(100 * r.share)} % armády) `
+                + `vám ${late ? 'pak ' : ''}ubere ${cz(d)} ${plural(d, FORMS.bod)} připravenosti (z ${cz(r.rBefore)} na ${cz(r.rAfter)} %): `
+                + `dopřipravení ${cz(r.readyTurns)} ${tahu(r.readyTurns)}.`);
         }
         return out;
     }
+
+    /* The extra searches in the method text, by what they were for. */
+    const extraText = res => {
+        const e = res.extra || {}, parts = [];
+        if (e.bank) parts.push(`${cz(e.bank)} s druhým nastavením zásoby výroby`);
+        if (e.slack) parts.push(`${cz(e.slack)} s rezervou 5 % u nočního`);
+        if (e.near) parts.push(`${cz(e.near)} s jednotkami, které vám chybějí`);
+        return parts.length ? ` (a dalších ${andList(parts)})` : '';
+    };
 
     /* #roundOut: verdict, notes, families, the run in whole turns, what to
      * check after the first raid of each type, and the laws. */
@@ -1293,78 +2242,204 @@
             if (i.why && i.why !== 'xp') notes.push(warn(upper(whyText(res, { type: t, why: i.why })) + '.'));
         });
         if (!c.army) notes.push('Bez velikosti armády počítám dopřipravení vždy 5 tahů.');
+        else if (c.army > c.armyIn + 1e-9) {
+            // the nálet planner above says it in full whenever it plans (his jets known)
+            notes.push(res.s0.J >= 1 ? `Armádu a pokles počítám jako v plánovači náletu výše: ${cz(c.army)} jednotek, pokles ${cz(c.drop, 1)} na 10 % armády.`
+                : armyText({ from: c.armyIn, to: c.army, drop: c.dropIn, dropTo: c.drop }, ''));
+        }
         if (!res.types.N.why) {
             const miss = [!c.known.T && 'tanků', !c.known.J && 'stíhaček'].filter(Boolean);
             if (miss.length) notes.push(`Noční počítá bez zničených ${miss.join(' a ')}: jejich počet neznám.`);
         }
-        const pinNote = res.types.A.why ? '' : pinText(res);   // nálet out altogether: said above
-        if (pinNote) notes.push(pinNote);
+        const npNote = res.types.A.why ? '' : npText(res);   // nálet out altogether: said above
+        if (npNote) notes.push(npNote);
         const pays = !!plan && run.net > 0;
-        if (plan) plan.atMax.forEach(t => notes.push(`${upper(TYPE_CZ[t])}: ${K.MAX[t]} útoků za sebou je nejvíc, co zkouším; delší blok by mohl dát víc.`));
+        if (res.nearMiss) {
+            // a little short of a type: the round with just enough of it
+            const m = res.nearMiss;
+            notes.push(warn(`S ${cz(m.stock)} ${INSTR_CZ[m.type]} (o ${cz(m.more)} víc, ${m.prodTurns < 0.05 ? 'méně než desetina tahu' : `~${cz(m.prodTurns, 1)} tahu`} výroby) by kolo dalo `
+                + `~${cz(m.run.xp)} XP za ${cz(m.run.turns)} ${tahu(m.run.turns)} (${cz(m.run.rate)} XP za tah), zisk ${czm(m.net)} při laťce ${cz(m.bar)}: ${planText(m.plan, m.run, c)}`
+                + (plan ? ` – místo ~${cz(run.xp)} XP za ${cz(run.turns)} ${tahu(run.turns)} (${cz(run.rate)} XP za tah), zisk ${czm(run.net)}` : '')
+                + '. Plán počítá s vašimi jednotkami, jak je zadáte; co se během kola vyrobí navíc, jde jen na náhradu ztrát.'));
+        }
+        // (a týl split cuts the search's nálet block in two: its nálety still add up to the cap)
+        if (plan) plan.atMax.forEach(t => notes.push(t === 'A' && plan.blocks.filter(b => b.type === 'A').length > 1
+            ? `Nálet: před týlem a po něm je celkem ${K.MAX.A} náletů, nejvíc, co zkouším; víc náletů by mohlo dát víc.`
+            : `${upper(TYPE_CZ[t])}: ${K.MAX[t]} útoků za sebou je nejvíc, co zkouším; delší blok by mohl dát víc.`));
         if (plan) res.tight.forEach(w => {
-            const slack = cz(Math.max(0, 100 * (w.have / w.min - 1)), 1);
-            notes.push(warn(`${upper(TYPE_CZ[w.type])}: ${w.i}. útok potřebuje ${cz(r100(w.min))} z vašich ${cz(w.have)} ${UNIT_CZ[w.type]} `
-                + `(${czx(c.margin)}× jeho síly; rezerva ${slack} %). Stačí, aby měl o ${slack} % víc jednotek nebo silnější obranu, `
-                + `a ani všechny vaše nebudou ${czx(c.margin)}× jeho síly: ověřte to novou zprávou z rozvědky.`));
+            // (the need rounded to hundreds, never above your stock; a slack of 0,0 %: just enough - the recheck: "potřebuje
+            // 14 300 z vašich 14 257", "o 0,0 % víc")
+            const slack = cz(Math.max(0, 100 * (w.have / w.min - 1)), 1), exact = slack === cz(0, 1);
+            let t = `${upper(TYPE_CZ[w.type])}: ${w.i}. útok potřebuje ${cz(Math.min(r100(w.min), w.have))} z vašich ${cz(w.have)} ${UNIT_CZ[w.type]} `
+                + `(${czx(c.margin)}× jeho síly; rezerva ${slack} %). `
+                + (exact ? 'Stačí přesně: má-li o trochu víc jednotek nebo silnější obranu, ' : `Stačí, aby měl o ${slack} % víc jednotek nebo silnější obranu, a `)
+                + `ani všechny vaše nebudou ${czx(c.margin)}× jeho síly: ověřte to novou zprávou z rozvědky.`;
+            if (w.later) t += ' Po tomto bloku jdou další, které s ním počítají.';
+            if (w.type === 'N' && (w.rH > 70 + 1e-9 || w.rH < 68 - 1e-9)) {
+                t += ` Běží navíc při jeho připravenosti ${czr(w.rH)} %: jak na ní závisí jeho síla u nočního, se nikdy neměřilo (noční na #152 byly vždy při 68–69 %), `
+                    + 'a zpráva z rozvědky to neukáže; ukáže to až vaše ztráta v 1. nočním.';
+                const a = res.alt;
+                if (a) {
+                    t += ` Plán s rezervou aspoň 5 % u nočního: ${planText(a.plan, a.run, c)}, ~${cz(a.xp)} XP za ${cz(a.turns)} ${tahu(a.turns)}, zisk ${czm(a.net)} místo ${czm(run.net)}`
+                        + (a.slack !== null ? ` (rezerva ${cz(100 * a.slack, 1)} %).` : ' (bez nočního).');
+                }
+            }
+            notes.push(warn(t));
         });
         if (plan && plan.blocks.some(b => b.type !== 'A')) {
-            notes.push(`Týl a noční stojí na jeho taktické obraně (${czPct((c.H0 - 1) * 100)} při 100 %): když je ve skutečnosti vyšší, týl selže a noční nepůjde. `
+            notes.push(`Týl a noční stojí na jeho taktické obraně (${czPct1((c.H0 - 1) * 100)} při 100 %): když je ve skutečnosti vyšší, týl selže a noční nepůjde. `
                 + 'Karta Bonus započte jeho generála a pokroky, jen když je tam zaškrtnete (u .ghosta bez nich +161,8 % místo +465 %).');
         }
+        if (plan && c.econFrom < Infinity && plan.blocks.some(b => b.type !== 'A')) {
+            notes.push(`„Bez útočného generála od útoku č. ${cz(c.econFrom)}“ tu platí jen pro nálety (od ${cz(c.econFrom)}. náletu kola); týl a noční počítám s útočným generálem.`);
+        }
+        // týls or nálety before the first noční: how many depends on the noční estimates
+        const nFirst = plan ? plan.blocks.findIndex(b => b.type === 'N') : -1;
+        const nocDep = nFirst > 0;
         if (pays && res.band && res.band.count) {
             const b = res.band, span = (r, f = cz) => r[1] - r[0] < 0.5 ? f(r[0]) : `${f(r[0])}–${f(r[1])}`;
             const same = b.order.split('').filter(t => b.n[t][1] > b.n[t][0]).map(t => `${TYPE_CZ[t]} ${span(b.n[t])}×`);
             const others = b.count === 1 ? 'další plán dá' : b.count <= 4 ? `další ${b.count} plány dají` : `dalších ${cz(b.count)} plánů dá`;
+            // (some of them netting more than the winner: it wins on fewer turns; the recheck: "od nejlepšího" read as the winner)
+            const over = !b.over ? '' : `${b.count === 1 ? 'Dá' : b.over === 1 ? 'Jeden z nich dá' : b.over <= 4 ? `${b.over} z nich dají` : `${cz(b.over)} z nich dá`} víc než vítěz, ale za víc tahů: do desetiny tahu stejně, vyhrává méně tahů. `;
             notes.push(`Vrchol je plochý: ${others} zisk nad laťkou do ${b.pct ? '2 %' : 'desetiny tahu'} od nejlepšího `
-                + `(${span(b.turns)} tahů, ${span(b.xp, x => cz(r100(x)))} XP${same.length ? `; ve stejném pořadí ${same.join(', ')}` : ''}). `
-                + 'Na přesném počtu útoků tolik nezáleží; po každém bloku si plán přepočítejte z nové zprávy z rozvědky.');
+                + `(${span(b.turns)} tahů, ${span(b.xp, x => cz(r100(x)))} XP${same.length ? `; ve stejném pořadí ${same.join(', ')}` : ''}). ` + over
+                + (nocDep ? 'Na přesném počtu útoků tolik nezáleží, pokud sedí odhad nočního (níže)' : 'Na přesném počtu útoků tolik nezáleží')
+                + '; po každém bloku si plán přepočítejte z nové zprávy z rozvědky.');
+        }
+        if (nocDep) {
+            const before = Array.from(new Set(plan.blocks.slice(0, nFirst).map(b => b.type))).map(t => AFTER_CZ[t]).join(' a ');
+            notes.push(`Kolik útoků hrát před nočním (po ${before}), závisí i na odhadu nočního: vaše ztráty a jeho ztráty vojáků mají předpokládaný tvar `
+                + 'a konstanty z #152, kde se nevědělo, kolik mechů šlo; o 30 % jiné konstanty mohou počet těchto útoků posunout o jeden až několik. '
+                + 'Zpráva z rozvědky je neověří, až 1. noční: zapište, kolik mechů jste poslali a ztratili a kolik vojáků ztratil on, a plán si přepočítejte.'
+                + (!res.probe ? '' : (res.probe.i === 0 ? ' Noční jde už na začátku: když ho zahrajete první, dozvíte se to dřív'
+                    : ` Noční jde už po ${res.probe.i}. útoku: když ho zahrajete tam, dozvíte se to dřív`)
+                    + (res.probe.rH > 70 + 1e-9 ? ` (při jeho ${czr(res.probe.rH)} % ale ztráta ukáže i neměřený vliv jeho připravenosti).` : '.')));
         }
         if (pays && res.more) {
             const m = res.more;
-            notes.push(`Když jiný cíl nemáte, můžete pokračovat: další ${TYPE_CZ[m.type]} dá ~${cz(m.next)} XP za tah`
-                + (m.k > 1 ? `, dalších ${m.k} celkem ~${cz(m.xp)} XP za ${cz(m.turns)} ${tahu(m.turns)} (${cz(m.rate)} XP za tah)` : '')
-                + `; laťka je ${cz(lambda)}.`);
+            const tie = m.nextNet > 0
+                ? (m.nextNet <= res.tol ? `, o málo víc než laťka ${cz(lambda)} (zisk jen +${cz(m.nextNet)}, míň než desetina tahu)` : `, víc než laťka ${cz(lambda)}`)
+                : `; laťka je ${cz(lambda)}`;
+            const dalsi = k => (k >= 2 && k <= 4 ? 'další ' : 'dalších ') + k;
+            const part = m.part ? `; ${dalsi(m.part.k)} (dokud dávají aspoň ${cz(c.cutoff * 100)} % laťky) ~${cz(m.part.xp)} XP za ${cz(m.part.turns)} ${tahu(m.part.turns)} (${cz(m.part.rate)} XP za tah)` : '';
+            // the round is the planner's raids, and the next one gives more than the bar: why the planner stops anyway (the
+            // recheck: "Skončete po 9. útoku … další útok by dal méně než laťku" above "můžete pokračovat: … víc než laťka")
+            let stops = '';
+            if ((plan.planner || plan.same) && m.nextNet > 0) {
+                const why = [];
+                if (plan.same && cz(res.nb.lambda) !== cz(lambda)) why.push(`má laťku ${cz(res.nb.lambda)} ze samotných náletů`);
+                if (plan.same && res.np.differ) why.push('počítá útoky se svými tahy');
+                why.push('konec vybírá v průměru celých tahů (ve zlomcích tahu)');
+                stops = ` Plánovač náletu výše přesto končí po ${res.np.n}. útoku: ${andList(why)}, a tak by mu další útok dal méně.`;
+            }
+            notes.push(`Když jiný cíl nemáte, můžete pokračovat: další ${TYPE_CZ[m.type]} dá ~${cz(m.next)} XP za tah${tie}${part}`
+                + (m.k > 1 ? `; ${m.part ? 'všech ' + m.k : dalsi(m.k)} celkem ~${cz(m.xp)} XP za ${cz(m.turns)} ${tahu(m.turns)} (${cz(m.rate)} XP za tah)` : '') + '.' + stops);
         }
         if (c.maxTurns < Infinity) notes.push(`Jen plány do ${cz(c.maxTurns)} ${tahuDo(c.maxTurns)}.`);
+        else if (plan && run.turns > 63) {
+            // a long round without a turn limit: the plan counts on playing it all, him not recovering
+            const head = run.rows.filter(r => r.cumT <= 60), x = head.length ? head[head.length - 1].cumXp : 0;
+            notes.push(`Kolo má ${cz(run.turns)} ${tahu(run.turns)} a počítá s tím, že ho dohrajete a on se mezitím neobnoví.`
+                + (plan.blocks.length > 1 ? ` První bloky připravují ty další: po 60 tazích má ~${cz(x)} XP (${cz(100 * x / run.xp)} % celku).` : '')
+                + ' Kolik tahů na kolo máte, zadejte do „Nejvíc tahů na kolo“: plán pro méně tahů vypadá jinak.');
+        }
         notes.push('Plán počítá s tím, že on během kola nehraje tahy: jeho připravenost, jednotky ani spokojenost se nevrací '
-            + '(.ghost v žádném z 9 kol náletů tahy nehrál). Když se vrací, týly přijdou vniveč.');
+            + '(.ghost v žádném ze 6 kol náletů tahy nehrál, #49 a #152 ve 3 dalších taky ne). Když se vrací, týly přijdou vniveč.');
 
+        // the lines under the verdict: why the blocks come where they do (and, without a noční, the best noční: below for a nálet-only winner)
+        let explainHtml = plan && run && !plan.planner ? explainText(res, res.explain || [], res.split, run).join(' ') : '';
+        if (plan && plan.key !== 'A' && res.nocni) explainHtml = [explainHtml].concat(nocText(res, res.nocni, null)).filter(Boolean).join(' ');
+        // the other setting of "production banked for the next attack type", when its plan is another one
+        if (res.bankAlt && res.bankAlt.plan) {
+            const a = res.bankAlt, r = a.run;
+            notes.push(`${a.bankAcross ? 'Kdyby výroba během útoků šla do zásoby i pro další typ útoku' : 'Kdyby výroba během útoků jednoho typu nenahrazovala ztráty jiného typu'} `
+                + `(zaškrtávátko „Výroba během útoků jde do zásoby i pro další typ útoku“), bylo by kolo ${planText(a.plan, r, c)}: `
+                + `~${cz(r.xp)} XP za ${cz(r.turns)} ${tahu(r.turns)} = ${cz(r.rate)} XP za tah.`);
+        }
+        // not searched: it would have taken about as long as the round's own search, and the page waits for it
+        if (res.bankSkip) notes.push('Druhé nastavení zaškrtávátka „Výroba během útoků jde do zásoby i pro další typ útoku“ jsem tentokrát nezkoušel: '
+            + `hledání by stránku zdrželo o dalších ~${cz(res.bankSkip.ms)} ms. Plán s ním uvidíte, když zaškrtávátko přepnete.`);
         // signed after rounding: "±0", never "−0"
         const sg = (x, d = 0) => { const r = Math.round(x * 10 ** d) / 10 ** d; return (r > 0 ? '+' : r < 0 ? '−' : '±') + cz(Math.abs(r), d); };
         const sgPct = x => sg(x, Math.abs(x) < 9.95 ? 1 : 0) + ' %';   // −0,1 %, not −0 %
         let verdict;
+        const defer = !!res.np && res.np.mode === 'defer';
         if (!plan) {
-            verdict = res.noXp ? 'Bez obou prestiží (vaší a jeho) nespočítám XP.' : 'Na tento cíl teď nejde žádný z útoků (viz poznámky).';
+            // (only nálet and the nálet planner plays no raid: its verdict)
+            verdict = res.noXp ? 'Bez obou prestiží (vaší a jeho) nespočítám XP.'
+                : defer ? `Nevyplatí se nic: plán náletu výše nedá laťku ani prvním útokem (laťka ${cz(lambda)} XP za tah, jako v plánovači náletu). Týl ani noční tažení teď nejdou (níže).`
+                    : 'Na tento cíl teď nejde žádný z útoků (viz poznámky).';
         } else {
             const blocks = plan.blocks.map((b, bi) => {
                 const rows = run.rows.filter(r => r.block === bi);
                 if (!rows.length) return '';
                 const a = rows[0].send, z = rows[rows.length - 1].send;
                 const sends = Math.abs(a - z) < 50 ? cz(r100(a)) : `${cz(r100(a))} → ${cz(r100(z))}`;
-                // his loss caps below his strength × margin: every raid sends the minimum
-                const how = b.pol === 'sat' && rows.every(r => r.send <= r.min * 1.001)
-                    ? `minimum ${czx(c.margin)}× jeho síly, přepočítané každý útok` : polCz(b.type, b.pol);
-                return `<strong>${rows.length}× ${TYPE_CZ[b.type]}</strong> (${how}, ${sends} ${UNIT_CZ[b.type]})`;
+                // (every raid at the minimum, his strop below it; a size cut to his strop or loss caps: blockHow)
+                const how = blockHow(b.type, b.pol, rows, c, true);
+                // nálety without the attack general (the nálet form's "Bez útočného generála od útoku č.")
+                const econ = rows.find(r => r.econ);
+                return `<strong>${rows.length}× ${TYPE_CZ[b.type]}</strong> (${how}, ${sends} ${UNIT_CZ[b.type]}`
+                    + (econ ? `; od ${econ.k}. náletu bez útočného generála` : '') + ')';
             }).filter(Boolean).join(', pak ');
             const onlyA = plan.key === 'A';
-            const sum = `Celkem ~<strong>${cz(run.xp)} XP</strong> za <strong>${cz(run.turns)} ${tahu(run.turns)}</strong> = `
-                + `<strong>${cz(run.rate)} XP za tah</strong>; zisk nad laťkou ${czm(run.net)} `
-                + `(laťka ${cz(lambda)} XP za tah${res.barOf === 'nalet' ? ', jako v plánovači náletu' : ''})`;
-            if (!pays) {
+            const total = `Celkem ~<strong>${cz(run.xp)} XP</strong> za <strong>${cz(run.turns)} ${tahu(run.turns)}</strong> = <strong>${cz(run.rate)} XP za tah</strong>`;
+            const sum = `${total}; zisk nad laťkou ${czm(run.net)} (laťka ${cz(lambda)} XP za tah${res.barOf === 'nalet' ? ', jako v plánovači náletu' : ''})`;
+            const label = plan.planner ? ' – plán náletu výše' : plan.same ? ' – útoky plánu náletu výše' : '';
+            const tn = res.families.filter(f => f.bits !== BIT.A);
+            const tnText = tn.some(f => f.plan && f.plan.net > 0) ? 'Kombinace s týlem nebo nočním vynesou méně (níže).'
+                : tn.some(f => f.plan) ? 'Týl ani noční tažení se nevyplatí (níže).' : 'Týl ani noční tažení teď nejdou (níže).';
+            // a family row netting more than the winner: it wins on fewer turns, within a tenth of a turn's worth (the
+            // recheck: "Nejvíc vynesou … Kombinace s týlem nebo nočním vynesou méně" above a týl + nálet row netting more);
+            // else a plan of the band netting more ("Vrchol je plochý … Dá víc než vítěz"; the recheck: "Nejvíc vynese"
+            // above it), named by its blocks. Nets and their differences as shown, rounded
+            const over = !pays ? null : res.families.filter(f => f.plan && f.plan !== plan && Math.round(f.plan.net) > Math.round(run.net))
+                .sort((x, y) => y.plan.net - x.plan.net)[0] || null;
+            const bt = pays && !over && res.band && res.band.top ? res.band.top : null;
+            // (a týl or noční plan netting more than a nálet alone that wins: not "vynesou méně")
+            const oMore = (!!over && over.key !== 'A') || (!!res.band && res.band.overO > 0);
+            if (defer && !pays) {
+                // only nálet: the round is the nálet planner's plan, also where its whole turns fall below its bar (the recheck:
+                // "Nevyplatí se nic" under "Skončete po 3. útoku")
+                verdict = `Jde jen nálet – plán náletu výše: ${blocks}. ${total}; v celých tazích je to pod laťkou plánovače `
+                    + `(${cz(lambda)} XP za tah; zisk nad laťkou ${czm(run.net)}), plánovač útoky vybírá ve zlomcích tahu. ${tnText}`;
+            } else if (!pays) {
                 verdict = `Nevyplatí se nic: žádný plán nedá laťku. Nejvíc XP za tah dá ${blocks}. ${sum}.`;
             } else {
-                verdict = `${onlyA ? 'Nejvíc vynesou samotné nálety' : 'Nejvíc vynese'}${plan.planner ? ' – plán náletu výše' : ''}: ${blocks}. ${sum}. `;
+                verdict = `${over || bt ? (onlyA ? 'Vyhrávají samotné nálety' : 'Vyhrává') : (onlyA ? 'Nejvíc vynesou samotné nálety' : 'Nejvíc vynese')}${label}: ${blocks}. ${sum}. `;
+                const tie = (net, turns) => `o ${cz(Math.round(net) - Math.round(run.net))} XP víc nad laťkou, `
+                    + `ale za ${cz(turns)} ${tahu(turns)} místo ${cz(run.turns)}: do desetiny tahu stejně, vyhrává méně tahů`;
+                if (over) {
+                    verdict += `${over.key === 'A' ? 'Samotné nálety dají' : `${upper(FAM_SENT[over.key])} dá`} ${tie(over.plan.net, over.plan.turns)}${onlyA ? ' (níže)' : ''}. `;
+                } else if (bt) {
+                    // (the same order and sends, only other counts: just those; else the plan by its blocks)
+                    const same = bt.blocks.length === plan.blocks.length && bt.blocks.every((b, k) => b.type === plan.blocks[k].type && b.pol === plan.blocks[k].pol);
+                    const diff = same ? bt.blocks.map((b, k) => (b.n !== plan.blocks[k].n ? `${b.n}× ${TYPE_CZ[b.type]} místo ${plan.blocks[k].n}×` : '')).filter(Boolean) : [];
+                    const name = diff.length ? `Stejné pořadí, jen ${andList(diff)},` : `${bt.same ? 'Útoky plánu náletu výše' : 'Plán'} ${planText(bt, bt.run, c)}`;
+                    verdict += `${name} dá ${tie(bt.net, bt.turns)}. `;
+                }
                 if (onlyA) {
-                    const tn = res.families.filter(f => f.bits !== BIT.A);
-                    verdict += tn.some(f => f.plan && f.plan.net > 0) ? 'Kombinace s týlem nebo nočním vynesou méně (níže).'
-                        : tn.some(f => f.plan) ? 'Týl ani noční tažení se nevyplatí (níže).' : 'Týl ani noční tažení teď nejdou (níže).';
-                } else if (nalet && (nalet.plan.planner || nalet.run.net > 0)) {
-                    const nr = nalet.run, d = run.rate - nr.rate;
-                    verdict += `${nalet.plan.planner ? 'Samotné nálety (plán náletu výše):' : 'Samotné nálety: nejlépe'} ${planText(nalet.plan)}, `
+                    if (!oMore) verdict += tnText;
+                    const eb = res.explainBest;
+                    if (eb) {
+                        // (a plan that does not pay: only when its týl or noční first goes, not why it plays raids below the bar)
+                        const lines = explainText(res, eb.plan.net > 0 ? eb.items : eb.items.filter(x => x.kind === 'late'), null, null).slice(0, 2);
+                        const ebN = res.nocni && res.nocni.key === eb.key;
+                        lines.push(...nocText(res, res.nocni, ebN ? eb.items : null));
+                        if (lines.length) {
+                            explainHtml = (eb.plan.net > 0 ? `${oMore ? 'Z plánů s týlem či nočním je nejlepší' : 'Nejlepší z nich je'} ${FAM_SENT[eb.key]} (zisk ${czm(eb.plan.net)}). `
+                                : `Nejblíž laťce je ${FAM_SENT[eb.key]} (zisk ${czm(eb.plan.net)}). `) + lines.join(' ');
+                        }
+                    }
+                } else if (nalet && (nalet.plan.same || nalet.run.net > 0)) {
+                    // (differences of the numbers shown, rounded)
+                    const nr = nalet.run, d = Math.round(run.rate) - Math.round(nr.rate);
+                    verdict += `${nalet.plan.same ? 'Samotné nálety: útoky plánu náletu výše,' : 'Samotné nálety: nejlépe'} ${planText(nalet.plan, nalet.run, c)}, `
                         + `~${cz(nr.xp)} XP za ${cz(nr.turns)} ${tahu(nr.turns)} = ${cz(nr.rate)} XP za tah${nr.net > 0 ? '' : ' (pod laťkou)'}; `
-                        + `celé kolo dá ${sg(d)} XP za tah (${sgPct(100 * d / nr.rate)}) a ${sg(run.xp - nr.xp)} XP celkem.`;
+                        + `celé kolo dá ${sg(d)} XP za tah (${sgPct(100 * d / nr.rate)}) a ${sg(Math.round(run.xp) - Math.round(nr.xp))} XP celkem.`;
                 } else if (nalet && nalet.rate3 > 0) {
-                    const d = run.rate - nalet.rate3;
+                    const d = Math.round(run.rate) - Math.round(nalet.rate3);
                     verdict += `Samotné nálety laťku nedají: nejvýš ~${cz(nalet.rate3)} XP za tah (aspoň 3 útoky); `
                         + `celé kolo dá ${sg(d)} XP za tah (${sgPct(100 * d / nalet.rate3)}).`;
                 } else verdict += nalet ? 'Samotné nálety laťku nedají.' : 'Samotné nálety teď nejdou.';
@@ -1377,20 +2452,24 @@
             const fams = res.families.map(f => {
                 const p = f.plan, name = `<strong>${FAM_CZ[f.key]}</strong>`;
                 if (!p) {
+                    // (only nálet, the nálet planner plays no raid: the round is that plan)
+                    if (f.why[0].why === 'zero') return `<tr class="round-no"><td>${name}</td><td colspan="5" class="round-why">nevyplatí se: plán náletu výše nedá laťku ani prvním útokem</td></tr>`;
                     const why = Array.from(new Set(f.why.map(w => whyText(res, w, true)))).join('; ');
                     return `<tr class="round-no"><td>${name}</td><td colspan="5" class="round-why">nejde: ${why}</td></tr>`;
                 }
-                return `<tr class="${p === plan ? 'nalet-best' : ''}"><td>${name} <span class="nalet-sub">${planText(p)}${p.planner ? ' – plán náletu výše' : ''}</span></td>`
+                // (the nálet planner's plan below its bar in whole turns: still the plan, so not "nevyplatí se")
+                const low = p.planner ? `pod laťkou v celých tazích <span class="nalet-sub">(${czm(p.net)})</span>` : `nevyplatí se <span class="nalet-sub">(${czm(p.net)})</span>`;
+                return `<tr class="${p === plan ? 'nalet-best' : ''}"><td>${name} <span class="nalet-sub">${planText(p, p === plan ? run : f.run, c)}${p.planner ? ' – plán náletu výše' : p.same ? ' – útoky plánu náletu výše' : ''}</span></td>`
                     + `<td>${p.raids}</td><td>${cz(p.xp)}</td><td>${cz(p.turns)}</td><td>${cz(p.rate)}</td>`
-                    + `<td>${p.net > 0 ? `<strong>${cz(p.net)}</strong>` : `nevyplatí se <span class="nalet-sub">(${czm(p.net)})</span>`}</td></tr>`;
+                    + `<td>${p.net > 0 ? `<strong>${cz(p.net)}</strong>` : low}</td></tr>`;
             }).join('');
             const famHead = ['Útoky', 'Útoků', 'Celkem XP', 'Celkem tahů', 'Průměr XP za tah',
-                plan ? `Zisk nad laťkou (XP − ${cz(lambda)} × tahy)` : 'Zisk nad laťkou'];
+                plan || defer ? `Zisk nad laťkou (XP − ${cz(lambda)} × tahy)` : 'Zisk nad laťkou'];
             const bar = res.barOf === 'nalet' ? 'laťka plánovače náletu výše (jde jen nálet)'
                 : `${cz(c.cutoff * 100)} % z nejlepšího průměru XP za tah ${barBase}`;
             famTable = `<h3 class="nalet-h">Které útoky se vyplatí</h3>`
                 + `<p class="plan-hint">Pro každou kombinaci typů nejlepší plán (pořadí, počty, velikosti), v celých tazích, jak se kolo hraje.`
-                + (plan ? ` <strong>Laťka</strong> ${cz(lambda)} XP za tah = ${bar}; zisk nad laťkou = celkem XP − laťka × tahy. `
+                + (plan || defer ? ` <strong>Laťka</strong> ${cz(lambda)} XP za tah = ${bar}; zisk nad laťkou = celkem XP − laťka × tahy. `
                     + 'Kde vyjde záporný, kombinace se proti nejlepšímu kolu nevyplatí.' : '') + '</p>'
                 + `<div class="nalet-scroll"><table class="vis_tbl nalet-plan round-fams"><tr>${famHead.map(h => `<th>${h}</th>`).join('')}</tr>${fams}</table></div>`;
         }
@@ -1398,7 +2477,7 @@
         let runTable = '', checks = '';
         if (run && run.rows.length) {
             const head = ['Útok', 'Typ', 'Pošlete (× jeho síly)', 'Jeho jednotky / připravenost', 'Zničíte', 'Ztratíte', 'XP',
-                'Tahy (2 + připravenost | náhrada ztrát)', 'XP za tah', 'Celkem XP', 'Celkem tahů', 'Průměr'];
+                'Tahy (2 + dopřipravení | náhrada ztrát)', 'XP za tah', 'Celkem XP', 'Celkem tahů', 'Průměr'];
             const his = r => r.type === 'T'
                 ? `${units(r.his, 'T')} <span class="nalet-sub">/ ${czr(r.rH)} %${!r.ok ? ', neúspěch' : r.drop ? ` → ${czr(r.rH - r.drop)} %` : ''}</span>`
                 : r.type === 'N' ? `${units(r.his, 'N')} <span class="nalet-sub">/ ${czr(r.rH)} %</span>`
@@ -1410,7 +2489,7 @@
                 // rebuild turns after what earlier turns made beyond their own losses (the bank)
                 const rebuild = Math.max(0, r.lossTurns - r.bank);
                 const ready = (r.rAfter !== null ? `vaše připravenost po útoku: ${cz(r.rAfter, 1)} %; ` : '')
-                    + `náhrada ztrát ${cz(r.lossTurns, 1)} tahu výroby, z toho ${cz(Math.min(r.bank, r.lossTurns), 1)} z dřívější výroby`;
+                    + `ztráty = ${cz(r.lossTurns, 1)} tahu výroby, z toho ${cz(Math.min(r.bank, r.lossTurns), 1)} z dřívější výroby → náhrada ztrát ${cz(rebuild, 1)}`;
                 return `<tr class="${k && r.block !== run.rows[k - 1].block ? 'round-block' : ''}">`
                     + `<td>${r.i}.</td><td>${TYPE_CZ[r.type]}</td>`
                     + `<td><strong>${cz(r.send)}</strong> <span class="nalet-sub">${Number.isFinite(r.rho) ? cz(r.rho, 2) + '×' : '–'}</span></td>`
@@ -1439,9 +2518,13 @@
                 }
             }
             if (fn) {
+                // what a noční costs in readiness was never measured: the mechs sent and the readiness before and after it settle it
                 items.push(`<strong>Noční:</strong> jeho mechové = jeho ztráta mechů ÷ 0,04 (předpověď: ztratí ${cz(fn.km)} z ${cz(fn.his)}); `
                     + `jeho ztráta vojáků ≈ ${cz(fn.kx)}; vaše ztráta mechů ÷ poslaní mechové ≈ ${cz(100 * fn.lost / fn.send, 1)} % `
-                    + `(předpověď ${cz(fn.lost)} z ${cz(fn.send)}). Ztráta a vojáci jsou odhad z #152 – tady se to zpřesní nejvíc.`);
+                    + `(předpověď ${cz(fn.lost)} z ${cz(fn.send)}). Ztráta a vojáci jsou odhad z #152 – tady se to zpřesní nejvíc. `
+                    + 'Zapište, kolik mechů jste poslali a jakou připravenost jste měli před ním a hned po něm: kolik připravenosti noční ubere, '
+                    + 'se zatím nikdy neměřilo (zprávy počet poslaných mechů neuvádějí).'
+                    + (fn.share !== null ? ` Plán počítá každou jednotku jako 1: ~${cz(fn.rBefore, 1)} → ~${cz(fn.rAfter, 1)} %.` : ''));
             }
             if (fa) {
                 items.push(`<strong>Nálet:</strong> vaše ztráta ≈ ${units(fa.lost, 'A')}, jeho ≈ ${cz(fa.lj)}`
@@ -1453,47 +2536,53 @@
         }
 
         const tag = (cls, text) => `<span class="round-tag ${cls}">${text}</span>`;
-        const OK = tag('ok', 'ověřeno'), FIT = tag('fit', 'odhad z #152'), ASS = tag('ass', 'předpoklad'), HELP = tag('help', 'nápověda');
+        const OK = tag('ok', 'ověřeno'), FIT = tag('fit', 'odhad z #152'), EST = tag('fit', 'odhad'), ASS = tag('ass', 'předpoklad'), HELP = tag('help', 'nápověda');
         const kappa = K.TYL.CT * c.base * generalMul(c.gens, c.genLevel, res.s0.pa || 1, res.s0.pd || 0) / c.H0;
         const barLaw = res.barOf === 'nalet'
             ? `laťka plánovače náletu výše (jde jen nálet; ${cz(lambda)})`
-            : `${cz(c.cutoff * 100)} % z nejlepšího průměru XP za tah ${barBase} (${cz(res.rate3)})`;
+            : `${cz(c.cutoff * 100)} % z nejlepšího průměru XP za tah ${res.bar3 ? `plánů s aspoň 3 útoky (${cz(res.rate3)})`
+                : `všech plánů (žádný nemá 3 útoky${res.rate3 > 0 ? `; ${cz(res.rate3)}` : ''})`}`;
         // your noční loss as a share of the mechs sent, in this run (else at his start)
         const nRows = run ? run.rows.filter(r => r.type === 'N') : [];
         const shares = nRows.length ? nRows.map(r => 100 * r.lost / r.send)
             : [100 * K.NOC.CN * hisH100(c, res.s0) * (res.s0.rH / 100) * c.h6 / ourY(c, res.s0, 'N')];
         const sh0 = Math.min(...shares), sh1 = Math.max(...shares);
-        const share = sh1 - sh0 < 0.05 ? cz(sh0, 1) : `${cz(sh0, 1)}–${cz(sh1, 1)}`;
+        const share = cz(sh0, 1) === cz(sh1, 1) ? cz(sh0, 1) : `${cz(sh0, 1)}–${cz(sh1, 1)}`;
         const laws = [
-            `${OK} <strong>Jeho síla</strong> = jeho taktická obrana z kalkulačky (čte se při připravenosti 100) × jeho připravenost ÷ 100; klesá s jeho základnami a spokojeností jako v plánovači náletu.`,
-            `${OK} <strong>Váš bonus</strong> = (1 + bonus) × generál × Robokracie 1,2 – Robokracie jen u nočního a náletu, ne u týlu.`,
-            `${FIT} <strong>Týl – výhra</strong>, když vaše tanky × váš bonus ≥ jeho tanky × jeho síla (na #152 selhal při 0,76× a 0,98×, vyhrál od 1,22×). Posílá se ${cz(c.margin, 1)}× jeho síly, přepočítané každý útok (minimum, aspoň 200), nebo všechny tanky.`,
+            `${HELP} <strong>Násobek jeho obrany</strong> = (1 + jeho taktická obrana z kalkulačky, čtená při připravenosti 100) × jeho připravenost ÷ 100 (nápověda 6.2.4); klesá s jeho základnami a spokojeností jako v plánovači náletu. <strong>Jeho síla</strong> = jeho jednotky × násobek jeho obrany ÷ váš bonus: „1,2× jeho síly“ je 1,2× tolik vašich jednotek.`,
+            `${OK} <strong>Váš bonus</strong> = (1 + bonus) × generál × Robokracie 1,2; Stratég 8 = ×1,40 (změřeno při přepnutí na ekonomického, 6. 12.). „Bez útočného generála od útoku č.“ tu platí jen pro nálety (od toho náletu kola), týl a noční počítám s útočným generálem.`,
+            `${HELP} <strong>Robokracie</strong> jen u nočního a náletu, ne u týlu (nápověda 5.3; u nočního ji v sobě mají jeho konstanty, změřit zvlášť se nedá).`,
+            `${FIT} <strong>Týl – výhra</strong>, když vaše tanky × váš bonus ≥ jeho tanky × násobek jeho obrany (na #152 podle těchto zákonů selhal při 0,77× a 0,98× jeho síly, vyhrál od 1,24×). Posílá se ${cz(c.margin, 1)}× jeho síly, přepočítané každý útok (minimum, aspoň 200), nebo všechny tanky.`,
             `${OK} <strong>Týl – vaše ztráty</strong>: 8 % poslaných tanků.`,
-            `${FIT} <strong>Týl – jeho ztráty</strong> = κ × vaše ztráta × 100 ÷ jeho připravenost; κ = 0,386 × váš bonus ÷ jeho bonus × 0,99 za každý další týl (zde ~${cz(kappa, 2)}), nejvýš půlka jeho tanků. Mimo vzorek ±3 %, ale v některých sezeních o 9–13 % níž.`,
+            `${FIT} <strong>Týl – jeho ztráty</strong> = κ × vaše ztráta × 100 ÷ jeho připravenost; κ = 0,386 × váš bonus ÷ (1 + jeho taktická obrana) × 0,99 za každý další týl (zde ~${cz(kappa, 2)}), nejvýš půlka jeho tanků. Mimo vzorek ±3 %, ale v některých sezeních o 9–13 % níž.`,
             `${OK} <strong>Týl – jeho připravenost</strong> po výhře −min(9, ⌈0,30 × (připravenost − 68)⌉), ne pod 68 %: 100 → 91, 84, 79, 75, 72, 70, 69, 68. Neúspěch ji nemění (492 z 494 týlů tohoto věku).`,
             `${OK} <strong>Týl – XP</strong>: preset týl (c 0,32, nejméně 150, za čarou −15 %); neúspěch ¼.`,
             `${FIT} <strong>Týl – XP dalších týlů</strong>: × 0,99 za každý další týl v kole (v prosinci −0,8 až −1,1 % na útok; XP jde 1 : 1 s jeho ztrátami tanků).`,
-            `${HELP} <strong>Noční – velikost</strong>: jeho síla na mecha u = jeho síla × 1,1 (hodnost ≥ 6) ÷ váš bonus (jeho připravenost se tu nikdy neměřila: noční na #152 byly vždy při 68–69 %); posílá se aspoň ${cz(c.margin, 1)} × jeho mechové × u. Velikost se určí v 1. útoku bloku a drží: 1,2×, 1,5×, 2×, 3× jeho síly (nejvýš strop jeho ztrát), nebo všechny mechy; nebo strop jeho ztrát = tolik mechů, aby jeho ztráty vojáků, tanků a stíhaček narazily na strop (8 %, 12 %, 12 %), přepočítané každý útok.`,
+            `${HELP} <strong>Noční – velikost</strong>: na jeho mecha u = násobek jeho obrany × 1,1 (hodnost ≥ 6) ÷ váš bonus vašich mechů (jeho připravenost se tu nikdy neměřila: noční na #152 byly vždy při 68–69 %); posílá se aspoň ${cz(c.margin, 1)} × jeho mechové × u. Velikost se určí v 1. útoku bloku a drží: 1,2×, 1,5×, 2×, 3× jeho síly (nejvýš strop jeho ztrát), nebo všechny mechy; nebo strop jeho ztrát = tolik mechů, aby jeho ztráty vojáků, tanků a stíhaček narazily na strop (8 %, 12 %, 12 %), přepočítané každý útok.`,
             `${ASS} <strong>Noční – intenzita</strong> k = 0,031 × (poslaní ÷ u − jeho mechové); tvar je předpoklad, konstanta z #152 (zprávy neříkají, kolik mechů šlo).`,
             `${OK} <strong>Noční – jeho ztráty</strong>: vojáci min(8 %, 10 k), tanky min(12 %, 3 k), stíhačky min(12 %, 4 k), základny ${c.fortified ? '6 % (opevněné)' : '12 %'}, mechové 4 %.`,
             `${ASS} <strong>Noční – vaše ztráty</strong> = 0,091 × poslaní × u (zde ≈ ${share} % poslaných; na #152 9–11 %); tvar je předpoklad, konstanta z #152.`,
             `${OK} <strong>Noční – XP</strong>: preset noční (c 0,25, bez minima, za čarou −15 %); 74 ze 79 nočních do 5 %.`,
-            `${OK} <strong>Nálet</strong>: zákony plánovače náletu výše, základny ${c.fortified ? '5 % (opevněné)' : '10 %'}. Velikost: 1,2×, 1,4×, 1,7×, 2×, 2,5× jeho síly, velikost z plánovače náletu, jeho strop nebo všechny stíhačky. Samotné nálety jsou přímo plán náletu výše (stejné útoky, XP i tahy), když jeho připravenost je na začátku 100 %, máte dost stíhaček a v celých tazích nedá o víc než desetinu tahu (v XP) méně než nejlepší jiné samotné nálety (nebo žádné laťku nedají); s limitem tahů jen útoky, které se vejdou.`,
+            `${OK} <strong>Nálet – co ověřeno</strong>: strop jeho ztrát 16 % stíhaček, bunkry 0,97 % poslaných (nejvýš 4 %), základny ${c.fortified ? '5 % (opevněné)' : '10 % (bez opevnění podle nápovědy, na náletu neměřeno)'}, spokojenost, výše XP (preset 4.12).`,
+            `${EST} <strong>Nálet – odhad</strong>: jeho ztráty stíhaček pod stropem a vaše ztráty (zákony plánovače náletu výše; tvar zákona daty jistý není; 7. 12.: vaše ztráty do 2 % v 6 ze 7 útoků, 6. útok −4 %; pozdní útoky dávají v modelu o 6–10 % méně XP, než přišlo).`,
+            `<strong>Nálet – velikost</strong>: 1,2×, 1,4×, 1,7×, 2×, 2,5× jeho síly, velikost z plánovače náletu, jeho strop nebo všechny stíhačky. Jde-li jen nálet (žádný plán s týlem ani nočním), je kolo přímo plán náletu výše: jeho útoky, jeho čísla, jeho laťka i jeho verdikt (s limitem tahů jen útoky, které se vejdou; máte-li méně stíhaček, než posílá, samotné nálety s vašimi). Jinak jsou útoky plánu náletu výše jedním z plánů kola, spočítané podle zákonů kola: kolo mezi útoky odehraje i tahy náhrady ztrát, které plánovač náletu jen připočte (další, menší útok pošle, jakmile je připravený). V nich se vaše připravenost dál obnovuje a vaše prestiž roste o vyrobené stíhačky, takže tytéž útoky dají podle kola skoro vždy méně XP a někdy zaberou méně tahů: s méně než 10 útoky obvykle nanejvýš o 2 % XP a tah, s 10 a víc útoky zhruba v polovině případů o 3 % a víc, v desetině o víc než 10 % XP (nejvýš ~30 % a o několik tahů). Vlastní čísla plánovače se s plány kola nesrovnávají a do laťky nevstupují. Jako samotné nálety je ukážu, když dají nejvýš o 1,5 tahu (v XP při laťce) méně než nejlepší samotné nálety (celé tahy samy posunou součet o tah nebo dva), laťku dají, pokud ji dají ty nejlepší, a když s nimi místo všech samotných náletů vyhraje stejný druh plánu (samotné nálety, nebo plán s týlem či nočním) jako se všemi plány: o druhu útoků rozhodují všechny plány kola, ne útoky plánu náletu. Jinak ukážu nejlepší samotné nálety kola a napíšu proč. S limitem tahů jen útoky, které se vejdou.`,
             `${FIT} <strong>Nálet po týlech</strong>: vaše ztráty × (jeho připravenost ÷ 100)<sup>0,9</sup> (jediný případ, #152 4. 12.).`,
-            `${ASS} <strong>Vaše připravenost</strong> klesne o (pokles na 10 % armády) × 10 × poslaní × váha ÷ armáda; váha stíhačka 1, tank ${cz(c.wTank, 2)}, mech ${cz(c.wMech, 2)} (s 1/3 vychází na #152 8–10 tahů na noční, viděno 7–8; jako stíhačka by to bylo 13–14). Armáda roste o výrobu během tahů útoku a klesá o ztráty (jako v plánovači náletu). Dopřipravení na cíl jako u náletu.`,
-            `${ASS} <strong>Tahy útoku</strong> = to delší z: 2 + dopřipravení, nebo tahy, které vyrobí ztracené jednotky – jako v plánovači náletu. Jedna výroba pro všechny jednotky (stíhačky ${cz(c.prod)}, mechové ${cz(c.prodM)}, tanky ${cz(c.prodT)} za tah; tanky odhad): co se vyrobí navíc, jde na ztráty dalších útoků, i jiného typu.`,
-            `${ASS} <strong>On během kola nehraje tahy</strong>: na .ghostovi to platilo v 9 kolech náletů (nejvýš 63 tahů); jiné cíle se mezi týly obnovovaly a kola s týlem a nočním bývají delší.`,
-            `<strong>Výběr</strong>: vše v celých tazích, jak se kolo hraje. Laťka = ${barLaw}; zisk nad laťkou = XP − laťka × tahy. Vyhraje největší zisk, při skoro shodě (do desetiny tahu) méně tahů; když laťku nedá žádný plán, ukážu ten s nejvíc XP za tah. Bloky nejvýš: týl ${K.MAX.T}×, noční ${K.MAX.N}×, nálet ${K.MAX.A}× (plán náletu výše má tolik útoků, kolik mu dovolí jeho „Počet útoků“). Prošel jsem ${cz(res.count)} ${plural(res.count, FORMS.plan)} za ${cz(res.ms)} ms.`,
+            `${HELP} <strong>Vaše připravenost</strong> klesne o (pokles na 10 % armády) × 10 × poslané jednotky ÷ armáda; každá jednotka (stíhačka, mech, tank) počítá 1 (nápověda 6.2.4: čím větší část armády útočí, tím víc klesá). Armáda = všechny vaše jednotky i s bunkry, aspoň stíhačky, mechové a tanky z formuláře (pak pokles na 10 % armády úměrně zvednu: byl změřený na zadané armádě); roste o výrobu během tahů útoku a klesá o ztráty (jako v plánovači náletu). Dopřipravení na cíl jako u náletu. U nočního se to nikdy neměřilo: zprávy neuvádějí, kolik mechů šlo, a mechy poslané na #152 jsou odvozené – s nimi by tam 8 nočních (4. 12.) stálo 96 tahů (s dotací v každém tahu 71), viděno ~60. Sedělo by to, jen kdyby šlo méně mechů, nebo kdyby noční ubíral na poslanou jednotku méně připravenosti než nálet (78k stíhaček → 83 %); rozhodne jeden noční s počtem poslaných mechů a připraveností před ním a po něm.`,
+            `${ASS} <strong>Tahy útoku</strong> = to delší z: 2 + dopřipravení, nebo tahy, které vyrobí ztracené jednotky – jako v plánovači náletu. Jedna výroba pro všechny jednotky (stíhačky ${cz(c.prod)}, mechové ${cz(c.prodM)}, tanky ${cz(c.prodT)} za tah; tanky odhad): co se vyrobí navíc, jde do zásoby (v tazích výroby) na ztráty dalších útoků${c.bankAcross ? ', i jiného typu – třeba tahy týlů vyrobí mechy na ztráty pozdějších nočních' : ' jen téhož typu: každý typ útoku má vlastní zásobu, nálety po týlu pokračují s tou, kterou nechaly nálety před ním'} (zaškrtávátko „Výroba během útoků jde do zásoby i pro další typ útoku“). Vaše zásoba jednotek je, jak ji zadáte.`,
+            `${ASS} <strong>On během kola nehraje tahy</strong>: na .ghostovi to platilo v 6 kolech náletů (až 12 útoků), na #49 a #152 ve 3 dalších; jiné cíle se mezi týly obnovovaly a kola s týlem a nočním bývají delší.`,
+            `<strong>Výběr</strong>: vše v celých tazích, jak se kolo hraje. Laťka = ${barLaw}; zisk nad laťkou = XP − laťka × tahy. Vyhraje největší zisk, při skoro shodě (do desetiny tahu) méně tahů; když laťku nedá žádný plán, ukážu ten s nejvíc XP za tah. Hraje-li vítěz nálety před týlem, zkusím ještě týl hned, jak jde (nálety rozdělené kolem něj, v celých tazích); vezmu to, jen když to dá o víc než desetinu tahu víc. Bloky nejvýš: týl ${K.MAX.T}×, noční ${K.MAX.N}×, nálet ${K.MAX.A}× (plán náletu výše má tolik útoků, kolik mu dovolí jeho „Počet útoků“). Prošel jsem ${cz(res.count)} ${plural(res.count, FORMS.plan)}${extraText(res)} za ${cz(res.ms)} ms.`,
         ];
         const how = `<details class="page-collapse plan-how round-how"${open ? ' open' : ''}><summary>Jak se to počítá</summary>`
             + `<ul class="poznatky-list">${laws.map(x => `<li>${x}</li>`).join('')}</ul></details>`;
 
         return `<p class="nalet-verdict">${verdict}</p>`
+            + (explainHtml ? `<p class="round-explain">${explainHtml}</p>` : '')
             + `<ul class="poznatky-list round-notes">${notes.map(x => `<li>${x}</li>`).join('')}</ul>`
             + famTable + runTable + checks + how;
     }
 
     api.roundHtml = roundHtml;   // the page's output, for tests
+    api.planNote = planNote;
     api.fromBonusTab = fromBonusTab;
 
     const start = () => { initTabs(); initPlanner(); };
