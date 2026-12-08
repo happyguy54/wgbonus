@@ -21,6 +21,24 @@ eq('below the cap: 4,85 % of the jets sent, whatever his jets', P.killed(50000, 
 eq('above the cap still 16 %', P.killed(60000, 14330), 0.16 * 14330, 1e-6);
 eq('7.12 raid 1: 78k vs 31 448 jets ≈ 3.8k killed (3 830 seen)', P.killed(78000, 31448), 3830, 150);
 
+section('his Protiletecká obrana (help techno.htm: bunkers defend double against a nálet, enemy jets lost +20 %, buildings destroyed −20 %)');
+{
+    const a = plan({ sends: [70000], raids: 1 }).rows[0], b = plan({ sends: [70000], raids: 1, po: true }).rows[0];
+    eq('your jets lost × 1,2', b.la / a.la, 1.2, 1e-9);
+    eq('bases destroyed × 0,8', b.lz / a.lz, 0.8, 1e-9);
+    ok('his jets and bunkers lost unchanged', b.lj === a.lj && b.lb === a.lb);
+    eq('his strength counts his bunkers whole: (J + B) ÷ (J + B/2)', b.unit / a.unit, (GHOST.J + GHOST.B) / (GHOST.J + GHOST.B / 2), 1e-9);
+    eq('…so the safe minimum is higher in the same proportion (76 156 → 94 989)', b.min / a.min, (GHOST.J + GHOST.B) / (GHOST.J + GHOST.B / 2), 1e-9);
+    ok('off when not given (older saved forms)', plan({ sends: [70000], raids: 1, po: undefined }).rows[0].la === a.la && plan({}).po === false && plan({ po: true }).po === true);
+    const r0 = P.roundState(Object.assign({}, GHOST, { myJ: 200000 })), r1 = P.roundState(Object.assign({}, GHOST, { myJ: 200000, po: true }));
+    const x0 = P.raidNalet(r0.c, P.cloneState(r0.s), { send: 70000 }, true), x1 = P.raidNalet(r1.c, P.cloneState(r1.s), { send: 70000 }, true);
+    ok('the round\'s nálet the same: lost × 1,2, bases × 0,8, his strength with whole bunkers, same kills', Math.abs(x1.lost / x0.lost - 1.2) < 1e-9
+        && Math.abs(x1.lz / x0.lz - 0.8) < 1e-9 && Math.abs(x1.unit / x0.unit - (GHOST.J + GHOST.B) / (GHOST.J + GHOST.B / 2)) < 1e-9 && x1.lj === x0.lj && x1.lb === x0.lb);
+    eq('…and its safe minimum', P.minSend(r1.c, r1.s, 'A') / P.minSend(r0.c, r0.s, 'A'), (GHOST.J + GHOST.B) / (GHOST.J + GHOST.B / 2), 1e-9);
+    const t0 = P.roundState(Object.assign({}, GHOST, { T: 20000, myT: 60000 })), t1 = P.roundState(Object.assign({}, GHOST, { T: 20000, myT: 60000, po: true }));
+    ok('týl untouched (no jets in it)', P.raidTyl(t1.c, P.cloneState(t1.s), { send: 30000 }, true).lost === P.raidTyl(t0.c, P.cloneState(t0.s), { send: 30000 }, true).lost);
+}
+
 section('generals multiply (help 6.3)');
 eq('Stratég 8 = ×1.40', P.generalMul({ strateg: true }, 8, 1, 2), 1.4, 1e-12);
 eq('help example: Osvoboditel 5 and Stratég 5 = ×1.5', P.generalMul({ strateg: true, osvoboditel: true }, 5, 1, 2), 1.5, 1e-12);
@@ -823,6 +841,13 @@ section('combined: the import from the Bonus tab (his defence at readiness 100)'
     els['input-pripravenost'].value = '100';
     const g100 = b2.WGPage.fromBonusTab ? b2.WGPage.fromBonusTab() : {};
     eq('at 100: unchanged', g100.hisPct, 161.8, 1e-9);
+    ok('no Protiletecká obrana checkbox on the page: nothing about it imported', !('po' in g100));
+    els['checkbox-protiletecka'] = { checked: true, disabled: false };
+    ok('his Protiletecká obrana ticked among the Bonus tab\'s advances: imported as po', b2.WGPage.fromBonusTab().po === true);
+    els['checkbox-protiletecka'].checked = false;
+    ok('…not ticked: po false', b2.WGPage.fromBonusTab().po === false);
+    els['checkbox-protiletecka'] = { checked: true, disabled: true };
+    ok('…ticked but disabled (his vláda cannot have it): po false', b2.WGPage.fromBonusTab().po === false);
 }
 
 section('combined: the round form in a fake page (re-render, "Jak se to počítá")');

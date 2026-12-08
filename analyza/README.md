@@ -1291,6 +1291,18 @@ same plan. On the import (+161.8 %) it is 1.37× (1.2× nets
 10 % below the best, 1.41×; within 1 %: 1.37-1.60×): 9 raids, 57 061 XP in
 44 turns (on the page's default +121 %: 1.36×, 57 157 XP in 44 turns).
 
+**His Protiletecká obrana (8.12).** The help (techno.htm, Pokroky): "Dvojnásobná
+obrana bunkrů proti bombardování a taktickém náletu, +20 % ztráty nepřátelských
+stíhaček ve všech útocích, −20 % budov zničeno při bombardování a taktickém
+náletu". The planners take it from a checkbox in the nálet form ("Protiletecká
+obrana"; the import copies it from the Bonus tab's advances, as no report shows
+it): his strength counts his bunkers whole instead of half (so the safe minimum
+rises, ×1.25 on ghost's 7.12 units), your jets lost × 1.2, bases destroyed × 0.8;
+his jets and bunkers lost stay as they are. The user: ghost doesn't have it
+(he wants raids on him), an ordinary farm does. Not checked on data yet: the
+first raids on a target with it will show whether +20 % and the doubled
+bunkers come out like this.
+
 **Send size after the 8.12 refit.** With your losses in proportion to the
 send the real trend above is all that is left, and stronger: where his
 bonus is low the minimum is a small raid whose fixed turns (2 + re-ready)
