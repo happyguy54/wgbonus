@@ -53,6 +53,31 @@ section('his Vlastenec (help 6.3.3: your unit losses +2 % per level in every att
     eq('the round\'s noční: × 1,16', P.raidNocni(r8.c, P.cloneState(r8.s), { send: 200000 }, true).lost / P.raidNocni(r0.c, P.cloneState(r0.s), { send: 200000 }, true).lost, 1.16, 1e-9);
 }
 
+section('the target from the first nálet of a round (fromRaid1, no spy report)');
+{
+    const F = { J: 29050, B: 20086, Z: 2243, fortified: true, land: 16177, S: 107.99, pd: 2142152, w: 45, hisRank: 12, hisPct: 585,
+        yourPct: 123, robo: true, strateg: true, genLevel: 8, econFrom: 6, pa: 1095000, yourRank: 12, mozek: true, line: true, war: 1, rH0: 100 };
+    const m1 = 'Naši elitní piloti podnikli taktický nálet proti zemi The Year of the Horse(#76)[?] - .ghost (předseda) a zasáhli strategická vojenská zařízení nepřítele. Bylo zničeno 110 vojenských základen nepřítele, 16357 našich stíhaček, 4451 nepřátelských stíhaček, 809 bunkrů a spokojenost v nepřátelské zemi klesá o 6.5%. Získáno 20781 zkušeností.';
+    const r = P.fromRaid1(m1, 92000, F);
+    ok('8.12 raid 1 (92 000 sent): his jets under his cap (4 451 < 4 462), so only "at least 27 819" and the form\'s 29 050 kept; bunkers at the 4 % cap: 20 225',
+        !r.capJ && r.before.J === 29050 && Math.round(r.jMin) === 27819 && r.capB && Math.round(r.before.B) === 20225);
+    ok('…bases 110 / 5 % = 2 200, spokojenost 60 + 6,5 / 0,14 = 106,4', Math.round(r.before.Z) === 2200 && Math.abs(r.before.S - 106.43) < 0.01);
+    eq('…his tactical defence from your loss: 16 357 / (0,098 × 92 000) × your 3,746 − 1 = +579,7 %', r.before.hisPct, (16357 / (0.098 * 92000) * 2.23 * 1.2 * 1.4 - 1) * 100, 1e-6);
+    ok('…after the raid: 24 599 jets, 19 416 bunkers, 2 090 bases, spokojenost 99,9, his defence lower, his prestiž − D',
+        Math.round(r.after.J) === 24599 && Math.round(r.after.B) === 19416 && Math.round(r.after.Z) === 2090 && Math.abs(r.after.S - 99.93) < 0.01
+        && r.after.hisPct < r.before.hisPct && r.after.pd === 2142152 - (3.5 * 4451 + 3.5 * 809 + 5 * 110));
+    const m2 = 'Úplné vítězství! Naši elitní piloti podnikli taktický nálet proti zemi Pošta The Year of the Horse(#76)[?] - .ghost a zasáhli strategická vojenská zařízení nepřítele. Bylo zničeno 105 vojenských základen nepřítele, 15085 našich stíhaček, 4136 nepřátelských stíhaček, 776 bunkrů a spokojenost v nepřátelské zemi klesá o 5.6%. Získáno 19796 zkušeností.';
+    const r2 = P.fromRaid1(m2, 88000, F);
+    ok('a raid at his cap (4 136 < 98 % of 4,85 % of 88 000): his jets exactly 4 136 / 0,16 = 25 850', r2.capJ && Math.round(r2.before.J) === 25850);
+    ok('with his Protiletecká obrana: bases / (5 % × 0,8), his defence / 1,2; Vlastenec 5: / 1,1', Math.round(P.fromRaid1(m1, 92000, Object.assign({}, F, { po: true })).before.Z) === 2750
+        && Math.abs((1 + P.fromRaid1(m1, 92000, Object.assign({}, F, { po: true, vlast: 5 })).before.hisPct / 100) * 1.2 * 1.1 - (1 + r.before.hisPct / 100)) < 1e-9);
+    const part = P.fromRaid1(m1.replace('Naši elitní', 'Částečné vítězství! Naši elitní'), 92000, F);
+    ok('a partial win: bases and spokojenost counted at half (4 400 bases, spokojenost 152,9)', part.partial && Math.round(part.before.Z) === 4400 && Math.abs(part.before.S - (60 + 6.5 / 0.07)) < 1e-9);
+    ok('a failed raid, another attack type or no send: an error, nothing filled', !!P.fromRaid1('Našim vzdušným silám se nepodařilo obejít … taktický nálet', 90000, F).err
+        && !!P.fromRaid1('Naše mechanické jednotky podnikly noční tažení …', 90000, F).err && !!P.fromRaid1(m1, '', F).err);
+    ok('the economic general from raid 1: your bonus without Stratég, so his defence comes out 1,4× lower', Math.abs((1 + P.fromRaid1(m1, 92000, Object.assign({}, F, { econFrom: 1 })).before.hisPct / 100) * 1.4 - (1 + r.before.hisPct / 100)) < 1e-9);
+}
+
 section('generals multiply (help 6.3)');
 eq('Stratég 8 = ×1.40', P.generalMul({ strateg: true }, 8, 1, 2), 1.4, 1e-12);
 eq('help example: Osvoboditel 5 and Stratég 5 = ×1.5', P.generalMul({ strateg: true, osvoboditel: true }, 5, 1, 2), 1.5, 1e-12);

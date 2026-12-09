@@ -1535,7 +1535,7 @@
     }
 
     const api = {
-        planRound, planBest, stopAt, xpRaid, killed, generalMul, rankPenalty, basesEffect, readyGain, reReady, reReadyFrac, CAP_RATIO, M,
+        planRound, planBest, stopAt, xpRaid, killed, fromRaid1, generalMul, rankPenalty, basesEffect, readyGain, reReady, reReadyFrac, CAP_RATIO, M,
         planCombined, roundState, cloneState, raidTyl, raidNocni, raidNalet, raidTurns, stepRound, replayRound, minSend, hisH100, ourY, tylDrop, K,
     };
     if (typeof module === 'object' && module.exports) module.exports = api;
@@ -1586,6 +1586,59 @@
         const m = t.match(/^[+-]?\d+(?:\.\d+)?/);
         return m ? Number(m[0]) : NaN;
     };
+
+    /* The target's state from the first nálet of a round (no spy report): the
+     * message gives his losses, you give the jets you sent; the form gives your
+     * bonus, his readiness, fortification, Protiletecká obrana and Vlastenec.
+     *   his jets:    he lost min(16 % of his jets, 4.85 % of the send); a loss
+     *                below 98 % of 4.85 % of the send hit his cap, so his jets
+     *                were exactly loss / 0.16; else only "at least loss / 0.16"
+     *                (the form's number is kept when it is not below that)
+     *   bunkers:     the same with 0.97 % and 4 %
+     *   bases:       destroyed / (5 % fortified or 10 %, x0.8 Protiletecká
+     *                obrana, x0.5 on a partial win)
+     *   spokojenost: 60 + drop / 14 % (x0.5 on a partial win)
+     *   his bonus:   your loss = 0.098 x send x (his / yours) x readiness^0.9
+     *                (x1.2 Protiletecká obrana, x(1 + 0.02 Vlastenec level)),
+     *                so his multiplier = loss / (that x send) x yours
+     * Returns the state before the raid and after it (what the form gets, so
+     * the planner plans raids 2 on), or { err }. */
+    function fromRaid1(text, sent, o) {
+        const t = String(text || '').replace(/[  ]/g, ' ');
+        // (its own number reading: the page's readNum is defined after the exports node uses)
+        const n = re => { const m = t.match(re); if (!m) return NaN; const v = m[1].replace(/\s/g, '').replace(',', '.'); return v === '' ? NaN : Number(v); };
+        const N = num(sent);
+        if (!/taktický nálet/i.test(t)) return { err: 'To není zpráva o taktickém náletu.' };
+        if (/nepodařilo/i.test(t)) return { err: 'Ten útok se nepodařil – z neúspěchu stav cíle nespočítám.' };
+        if (!(N > 0)) return { err: 'Zadejte, kolik stíhaček jste poslali.' };
+        const lz = n(/zničeno\s+([\d\s]+?)\s+vojenských základen/i), la = n(/([\d\s]+?)\s+našich stíhaček/i),
+            lj = n(/([\d\s]+?)\s+nepřátelských stíhaček/i), lb = n(/([\d\s]+?)\s+bunkrů/i), drop = n(/klesá o\s+([\d.,]+)\s*%/i),
+            xp = n(/Získáno\s+([\d\s]+?)\s+zkušeností/i);
+        if (![lz, la, lj, lb].every(Number.isFinite)) return { err: 'Ve zprávě jsem nenašel základny, stíhačky a bunkry.' };
+        const partial = /Částečné vítězství/i.test(t), po = flag(o.po, false), vlast = Math.max(0, num(o.vlast) || 0);
+        const basesK = (flag(o.fortified, true) ? M.BASES : M.BASES_OPEN) * (po ? M.PO_BASES : 1) * (partial ? 0.5 : 1);
+        const capJ = lj < 0.98 * M.KILL_K * N, capB = lb < 0.98 * M.BUNK_K * N;
+        const jMin = lj / M.KILL_CAP, bMin = lb / M.BUNK_CAP, Jf = num(o.J), Bf = num(o.B);
+        const J0 = capJ ? jMin : Math.max(jMin, Jf > 0 ? Jf : 0), B0 = capB ? bMin : Math.max(bMin, Bf > 0 ? Bf : 0);
+        const Z0 = lz > 0 ? lz / basesK : pos(o.Z, 0);
+        const S0 = Number.isFinite(drop) && drop > 0 ? M.SPOK_FLOOR + drop / (M.SPOK * (partial ? 0.5 : 1)) : (Number.isFinite(num(o.S)) ? num(o.S) : 100);
+        const gens = { strateg: !!o.strateg, nacionalista: !!o.nacionalista, osvoboditel: !!o.osvoboditel };
+        const pa = pos(o.pa, 1), pd = pos(o.pd, 0);
+        const Y = (1 + num(o.yourPct) / 100) * (o.robo ? M.ROBO : 1) * (pos(o.econFrom, Infinity) <= 1 ? 1 : generalMul(gens, o.genLevel, pa, pd));
+        const rH = Math.min(100, pos(o.rH0, 100)) / 100;
+        const ratio = la / (M.LOSS_C * Math.pow(N, M.LOSS_N) * Math.pow(rH, K.NAL.RH_EXP) * (po ? M.PO_LOSS : 1) * (1 + M.VLAST_LOSS * vlast));
+        const H0 = Number.isFinite(Y) && Y > 0 && la > 0 ? ratio * Y : NaN;
+        // after the raid: his units, and his multiplier decayed by the bases and spokojenost he lost (as planRound)
+        const land = pos(o.land, 0), w = Number.isFinite(num(o.w)) ? num(o.w) / 100 : 0.4;
+        const J1 = Math.max(0, J0 - lj), B1 = Math.max(0, B0 - lb), Z1 = Math.max(0, Z0 - lz), S1 = Number.isFinite(drop) ? S0 - drop : S0;
+        const H1 = H0 * (1 + w + basesEffect(Z1, land)) / (1 + w + basesEffect(Z0, land)) * spokF(S1) / spokF(S0);
+        const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz;
+        return {
+            partial, lj, lb, lz, la, drop, xp, sent: N, capJ, capB, jMin, bMin, ratio, Y,
+            before: { J: J0, B: B0, Z: Z0, S: S0, hisPct: (H0 - 1) * 100 },
+            after: { J: J1, B: B1, Z: Z1, S: S1, hisPct: (H1 - 1) * 100, pd: pd > 0 ? Math.max(1, pd - D) : undefined },
+        };
+    }
 
     /* What the Bonus tab knows about the target, once a spy report is pasted.
      * Its tactical defence includes its Připravenost field; the planners read
@@ -1812,6 +1865,32 @@
                 ? `${n === 1 ? 'Načtena 1 hodnota' : n <= 4 ? `Načteny ${n} hodnoty` : `Načteno ${n} hodnot`} z karty Bonus.${rh}${got.po === undefined ? '' : got.po ? ' Má zaškrtnutou Protileteckou obranu: vaše ztráty stíhaček +20 %, jeho bunkry brání dvojnásob, základen zničíte o 20 % méně.' : ' Protileteckou obranu zaškrtnutou nemá (farmy ji obvykle mají: zaškrtněte ji tady nebo v Pokrocích na kartě Bonus).'}${got.vlast > 0 ? ` Jeho generál Vlastenec na úrovni ${czr(got.vlast)}: vaše ztráty jednotek +${czr(2 * got.vlast)} %.` : ''} Zkontrolujte jeho taktickou obranu: karta Bonus započte jeho generála a pokroky, `
                     + 'jen když je tam zaškrtnete (u .ghosta bez nich +161,8 % místo +465 %), a týl s nočním na ní závisí nejvíc.'
                 : 'Na kartě Bonus není vložená zpráva z rozvědky.';
+            render();
+            if (round) round.now();
+        });
+        // the target's state from the first nálet of the round (fromRaid1): fills his units, bases, spokojenost,
+        // defence and prestiž after it, so the planner plans raids 2 on
+        const r1btn = document.getElementById('planRaid1Btn');
+        if (r1btn) r1btn.addEventListener('click', () => {
+            const msg = document.getElementById('planRaid1Msg');
+            const txt = (document.getElementById('planRaid1Text') || {}).value, sent = (document.getElementById('planRaid1Sent') || {}).value;
+            const o = read(), r = fromRaid1(txt, sent, o);
+            if (r.err) { if (msg) msg.textContent = r.err; return; }
+            const set = (k, v, d) => { if (form.elements[k] && Number.isFinite(v)) form.elements[k].value = Math.round(v * Math.pow(10, d)) / Math.pow(10, d); };
+            set('J', r.after.J, 0); set('B', r.after.B, 0); set('Z', r.after.Z, 0); set('S', r.after.S, 2); set('hisPct', r.after.hisPct, 1);
+            if (r.after.pd !== undefined) set('pd', r.after.pd, 0);
+            const ef = pos(o.econFrom, null);
+            if (ef !== null && ef > 1) set('econFrom', ef - 1, 0);
+            if (form.elements.r0 && form.elements.target) form.elements.r0.value = form.elements.target.value;
+            const b = r.before, a = r.after;
+            if (msg) msg.textContent = `Před 1. útokem měl ${cz(b.J)} stíhaček (${r.capJ ? 'přesně: narazil jste na jeho strop 16 %' : `aspoň ${cz(r.jMin)}, na jeho strop jste nenarazil, takže přesně to nevím`}), `
+                + `${cz(b.B)} bunkrů (${r.capB ? 'přesně, strop 4 %' : `aspoň ${cz(r.bMin)}`}), ${cz(b.Z)} základen a spokojenost ${cz(b.S, 1)}; `
+                + `jeho taktická obrana z vašich ztrát (${cz(r.la)} stíhaček z ${cz(r.sent)}) vychází ${czPct1(b.hisPct)}. `
+                + `Do formuláře jsem zapsal stav po útoku: ${cz(a.J)} stíhaček, ${cz(a.B)} bunkrů, ${cz(a.Z)} základen, spokojenost ${cz(a.S, 1)}, jeho obrana ${czPct1(a.hisPct)}`
+                + `${a.pd !== undefined ? `, prestiž ${cz(a.pd)}` : ''}; plán teď počítá útoky od 2. dál (připravenost před ním = cíl ${form.elements.target ? form.elements.target.value : 98} %)`
+                + `${ef !== null && ef > 1 ? `, „Bez útočného generála od útoku č.“ posunuto na ${ef - 1}` : ''}.`
+                + `${r.capJ ? '' : ' Jeho stíhačky jsou odhad: s rozvědkou nebo po 2. útoku (pokud narazí na strop) budou přesné.'}`
+                + `${r.partial ? ' Bylo to částečné vítězství: základny a spokojenost počítám s polovinou.' : ''}`;
             render();
             if (round) round.now();
         });

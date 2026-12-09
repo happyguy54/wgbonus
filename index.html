@@ -148,6 +148,11 @@ Výzkum vesmíru 	16696
     <p class="formula-hint">Celé kolo náletů na jeden cíl: kolik stíhaček poslat v každém útoku, co zničíte a co ztratíte, kolik XP čekat a kolik tahů vás každý útok stojí.
     Zákony jsou z náletů #95 na .ghosta (30. 11. – 8. 12. 2026) a sedí i na náletech mazea a dalších: vaše ztráty na ±0,6 % u 22 útoků, kde jeho ztráta bunkrů prozradí počet poslaných stíhaček, XP na −10 až +8 % (pozdní útoky vycházejí v modelu níž). Jiný cíl nebo typ útoku může vyjít jinak.</p>
     <p><button type="button" class="submit" id="planImport">Načíst cíl z karty Bonus</button> <span id="planImportMsg" class="formula-hint"></span></p>
+    <details class="plan-raid1"><summary>Bez rozvědky: stav cíle z 1. náletu kola</summary>
+    <p class="formula-hint">Vložte zprávu o prvním náletu kola a kolik stíhaček jste poslali. Z jeho ztrát dopočítám, co měl před útokem: stíhačky (přesně, když jste narazili na jeho strop 16 %, jinak jen dolní hranici), bunkry (přesně při stropu 4 %), základny, spokojenost a z vašich ztrát jeho taktickou obranu. Do formuláře níže zapíšu jeho stav po útoku a plán pak počítá útoky od 2. dál. Ostatní pole (váš bonus a generál při tom útoku, jeho připravenost, Opevněné základny, Protiletecká obrana, Vlastenec) musí odpovídat tomu útoku.</p>
+    <p><textarea id="planRaid1Text" rows="3" class="formula-input" style="width:100%" placeholder="Úplné vítězství! Naši elitní piloti podnikli taktický nálet proti zemi … Získáno … zkušeností."></textarea></p>
+    <p><label for="planRaid1Sent">Poslal jsem stíhaček</label> <input id="planRaid1Sent" type="number" step="1" min="1" class="formula-input"> <button type="button" class="submit" id="planRaid1Btn">Načíst stav po 1. útoku</button> <span id="planRaid1Msg" class="formula-hint"></span></p>
+    </details>
     <form id="planForm" class="plan-form" autocomplete="off">
     <div class="plan-grid">
         <table class="vis_tbl">
@@ -257,6 +262,6 @@ Výzkum vesmíru 	16696
 <script src="attacks.js?v=202612091900"></script>
 <script src="formula-ui.js?v=202611261200"></script>
 <script src="attacks-ui.js?v=202612091900"></script>
-<script src="page.js?v=202612092100"></script>
+<script src="page.js?v=202612092200"></script>
 </body>
 </html>
