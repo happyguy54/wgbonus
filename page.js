@@ -191,9 +191,9 @@
         if (!(p.pa > 0) || !(p.pd > 0)) return null;
         return xpCore(p.D, p.A, p.pa, p.pd, p.war, p.mozek, p.line, p.rankPen,
             p.c !== undefined ? p.c : M.XP_C, p.floor !== undefined ? p.floor : M.XP_FLOOR,
-            p.cut !== undefined ? p.cut : M.LINE_CUT, p.failed);
+            p.cut !== undefined ? p.cut : M.LINE_CUT, p.failed, p.step);
     }
-    function xpCore(Dr, A, pa, pd, war, mozek, line, rankPen, c, floor, cut, failed) {
+    function xpCore(Dr, A, pa, pd, war, mozek, line, rankPen, c, floor, cut, failed, step) {
         const D = Dr <= 2.5 * A ? Dr : 2.5 * A + 0.25 * (Dr - 2.5 * A);
         const lr = Math.log(pd / pa);
         const pp = Math.exp(0.8 * lr - 0.5 * lr * lr) * Math.pow(pa / 1e6, -1 / 3);
@@ -201,6 +201,8 @@
         let x = Math.max(floor, c * (war > 0 ? war : 1) * (failed ? 0.25 : 1) * (D + A / 3) * pp * h);
         if (mozek) x *= M.MOZEK;
         if (x > M.XP_CAP) x = M.XP_CAP + 0.5 * (x - M.XP_CAP);
+        // step (noční since 9.12): x step past the line, the rank penalty kept (it multiplies); else the lower of the two
+        if (step > 0) return x * (line ? step : 1);
         return x * Math.min(1, (1 - cut * (line ? 1 : 0)) / h);
     }
 
@@ -211,11 +213,13 @@
         const army = pos(o.army, null);
         return army === null ? null : Math.max(army, pos(o.myJ, 0) + pos(o.myM, 0) + pos(o.myT, 0));
     }
-    /* The drop per 10 % of the army used: the form's drop was measured with
-     * the army as entered (78k of ~210k → 83 %), so a raised army raises it
-     * in proportion and a raid of the same size drops readiness as much as
-     * before (a review: kept at 4,5 on 392 000 it halved every drop). */
-    const dropFor = (drop, armyIn, army) => armyIn > 0 && army > armyIn ? drop * army / armyIn : drop;
+    /* The drop per 10 % of the army used, as entered. It follows the share of
+     * your whole army now (the user: "only about the relative size of the
+     * attacking units against the whole unit pool"), so a bigger army makes the
+     * same raid a smaller share. (Until 9.12 a raised army raised the drop in
+     * proportion; on #152 that charged the noční 175 turns against 108,8 seen,
+     * while a share of the ~360 000 units you had then fits.) */
+    const dropFor = drop => drop;
 
     /* A whole round. Returns null when his jets or either bonus is missing.
      * o (strings from the form are fine):
@@ -229,7 +233,8 @@
      *   pa yourRank mozek line war               you
      *   prod army drop dotace target r0          production and readiness
      *   myJ myM myT  your units of the round form: the army is at least their
-     *                sum (armyPool), the drop raised with it (dropFor)
+     *                sum (armyPool); the drop stays as entered, so a bigger army
+     *                makes the same raid a smaller share (dropFor is the identity since 9.12)
      *   margin start mode raids cutoff           the plan
      *   sends                                    (tests) jets per raid, fixed
      *   whole    whole turns, as a real run is played (re-ready to the target,
@@ -473,7 +478,7 @@
      *     army, every unit counting 1 (the user; help 6.2.4: the more of the
      *     army attacks, the more it drops), the army being all your units with
      *     bunkers (at least your jets + mechs + tanks of the form, the drop
-     *     then raised in proportion: dropFor) and growing by production minus
+     *     drop as entered: a bigger army is a smaller share) and growing by production minus
      *     losses, as in planRound; and one production pool
      *     rebuilding every unit (jets, mechs 1 600, tanks 862 per turn),
      *     banked in turns (bankAcross false: each attack type keeps its own
@@ -489,7 +494,7 @@
         NOC: {
             H6: 1.1, KN: 0.031, CN: 0.091,
             SX: 0.08, WX: 10, ST: 0.12, WT: 3, SF: 0.12, WF: 4, SM: 0.04, SZ: 0.12,
-            PR_X: 1, PR_T: 5, PR_J: 3.5, PR_Z: 5, PR_M: 2.7, XP: { c: 0.25, floor: 0, cut: 0.15 },
+            PR_X: 1, PR_T: 5, PR_J: 3.5, PR_Z: 5, PR_M: 2.7, XP: { c: 0.25, floor: 0, cut: 0.15, step: 0.875 },
         },
         NAL: { RH_EXP: 0.9, XP: { c: M.XP_C, floor: M.XP_FLOOR, cut: M.LINE_CUT } },
         // the longest block of each type the search tries (spec 6: týl 10, noční 20, nálet 14)
@@ -550,7 +555,7 @@
         c.can = { T: known.T && c.myT > 0, N: known.M && known.X && c.myM > 0, A: known.J && c.myJ > 0 };
         c.have = { T: c.myT, N: c.myM, A: c.myJ };
         // the whole army for the readiness drop: at least your jets, mechs and tanks of the form,
-        // the drop raised with it (dropFor: it was measured with the army as entered)
+        // the drop as entered (dropFor is the identity since 9.12: the share of the whole army counts)
         c.units = c.myJ + c.myM + c.myT;
         c.army = c.armyIn === null ? null : Math.max(c.armyIn, c.units);
         c.dropIn = c.drop; c.drop = dropFor(c.dropIn, c.armyIn, c.army);
@@ -582,7 +587,7 @@
     const tylDrop = r => r <= K.DROP.FLOOR ? 0
         : Math.min(K.DROP.CAP, Math.ceil(K.DROP.K * (r - K.DROP.FLOOR) - 1e-9), r - K.DROP.FLOOR);
     const xpOf = (c, D, A, s, t, failed) => (s.pa > 0 && s.pd > 0)
-        ? xpCore(D, A, s.pa, s.pd, c.war, c.mozek, c.line, c.rankPen, t.c, t.floor, t.cut, failed) : null;
+        ? xpCore(D, A, s.pa, s.pd, c.war, c.mozek, c.line, c.rankPen, t.c, t.floor, t.cut, failed, t.step) : null;
     const isFixed = pol => pol !== null && typeof pol === 'object';
 
     /* The least you must send of a type now: the margin over his strength
@@ -1824,8 +1829,8 @@
      * armyRaised: from, to, drop, dropTo). where: where those units are
      * entered. */
     const armyText = (a, where) => `Vaše armáda celkem (${cz(a.from)}) je menší než vaše stíhačky, mechové a tanky${where} (${cz(a.to)}): počítám s ${cz(a.to)}. `
-        + `Zadaný pokles ${cz(a.drop, 1)} na 10 % armády platí pro armádu ${cz(a.from)}, proto ho úměrně zvedám na ${cz(a.dropTo, 1)}: stejný útok tak ubere stejně připravenosti. `
-        + 'Zadejte celou armádu i s bunkry a k ní pokles změřený na ní.';
+        + `Pokles ${cz(a.drop, 1)} na 10 % armády platí pro podíl z celé armády, takže stejný útok je z větší armády menší podíl a ubere méně. `
+        + 'Zadejte celou armádu i s bunkry (všechny jednotky, které teď máte) a pokles změřený na ní.';
 
     /* ------------------------------------------- planner: the combined round */
 
@@ -2268,7 +2273,7 @@
         if (!c.army) notes.push('Bez velikosti armády počítám dopřipravení vždy 5 tahů.');
         else if (c.army > c.armyIn + 1e-9) {
             // the nálet planner above says it in full whenever it plans (his jets known)
-            notes.push(res.s0.J >= 1 ? `Armádu a pokles počítám jako v plánovači náletu výše: ${cz(c.army)} jednotek, pokles ${cz(c.drop, 1)} na 10 % armády.`
+            notes.push(res.s0.J >= 1 ? `Armádu počítám jako v plánovači náletu výše: ${cz(c.army)} jednotek, pokles ${cz(c.drop, 1)} na 10 % armády.`
                 : armyText({ from: c.armyIn, to: c.army, drop: c.dropIn, dropTo: c.drop }, ''));
         }
         if (!res.types.N.why) {
@@ -2593,7 +2598,7 @@
             `${HELP} <strong>Vlastenec</strong> (jeho obranný generál; nápověda 6.3.3): ${c.vlast > 0 ? `úroveň ${cz(c.vlast)}, vaše ztráty jednotek × ${cz(c.vlastF, 2)} v týlu, nočním i náletu` : 'nemá (pole „Jeho Vlastenec“ prázdné)'}; jeho +4 % obrany za úroveň je v jeho bonusu z karty Bonus.`,
             `${HELP} <strong>Protiletecká obrana</strong> (jeho pokrok; nápověda, Technologie): ${c.po ? 'zaškrtnutá' : 'nezaškrtnutá'}. Má-li ji, jeho bunkry brání proti náletu dvojnásob (v jeho síle a bezpečném minimu celé bunkry místo poloviny), vaše ztráty stíhaček jsou o 20 % vyšší a základen zničíte o 20 % méně. Na datech zatím neověřeno: .ghost ji nemá.`,
             `${FIT} <strong>Nálet po týlech</strong>: vaše ztráty × (jeho připravenost ÷ 100)<sup>0,9</sup> (jediný případ, #152 4. 12.).`,
-            `${HELP} <strong>Vaše připravenost</strong> klesne o (pokles na 10 % armády) × 10 × poslané jednotky ÷ armáda; každá jednotka (stíhačka, mech, tank) počítá 1 (nápověda 6.2.4: čím větší část armády útočí, tím víc klesá). Armáda = všechny vaše jednotky i s bunkry, aspoň stíhačky, mechové a tanky z formuláře (pak pokles na 10 % armády úměrně zvednu: byl změřený na zadané armádě); roste o výrobu během tahů útoku a klesá o ztráty (jako v plánovači náletu). Dopřipravení na cíl jako u náletu. U nočního se to nikdy neměřilo: zprávy neuvádějí, kolik mechů šlo, a mechy poslané na #152 jsou odvozené – s nimi by tam 8 nočních (4. 12.) stálo 97 tahů (s dotací v každém tahu 71), viděno ~60. Sedělo by to, jen kdyby šlo méně mechů, nebo kdyby noční ubíral na poslanou jednotku méně připravenosti než nálet (78k stíhaček → 83 %); rozhodne jeden noční s počtem poslaných mechů a připraveností před ním a po něm.`,
+            `${HELP} <strong>Vaše připravenost</strong> klesne o (pokles na 10 % armády) × 10 × poslané jednotky ÷ armáda; každá jednotka (stíhačka, mech, tank) počítá 1 (nápověda 6.2.4: čím větší část armády útočí, tím víc klesá). Armáda = všechny vaše jednotky i s bunkry, aspoň stíhačky, mechové a tanky z formuláře; pokles jde podle podílu z celé armády, takže větší armáda útok zmenší; roste o výrobu během tahů útoku a klesá o ztráty (jako v plánovači náletu). Dopřipravení na cíl jako u náletu. U nočního: na #152 (3.–4. 12.) seděly tahy mezi nočními (viděno ~60 a 49) s armádou ~330–360 tisíc jednotek, kterou jste tehdy s mechy měli, a poklesem 3,5 změřeným na ~170 tisících z 8. 12.; s poklesem počítaným na jednotku (do 9. 12.) to vycházelo 97 a 78 tahů. Zadávejte proto armádu, jakou máte teď, a pokles změřený na ní.`,
             `${ASS} <strong>Tahy útoku</strong> = to delší z: 2 + dopřipravení, nebo tahy, které vyrobí ztracené jednotky – jako v plánovači náletu. Jedna výroba pro všechny jednotky (stíhačky ${cz(c.prod)}, mechové ${cz(c.prodM)}, tanky ${cz(c.prodT)} za tah; tanky odhad): co se vyrobí navíc, jde do zásoby (v tazích výroby) na ztráty dalších útoků${c.bankAcross ? ', i jiného typu – třeba tahy týlů vyrobí mechy na ztráty pozdějších nočních' : ' jen téhož typu: každý typ útoku má vlastní zásobu, nálety po týlu pokračují s tou, kterou nechaly nálety před ním'} (zaškrtávátko „Výroba během útoků jde do zásoby i pro další typ útoku“). Vaše zásoba jednotek je, jak ji zadáte.`,
             `${ASS} <strong>On během kola nehraje tahy</strong>: na .ghostovi to platilo v 6 kolech náletů (až 12 útoků), na #49 a #152 ve 3 dalších; jiné cíle se mezi týly obnovovaly a kola s týlem a nočním bývají delší.`,
             `<strong>Výběr</strong>: vše v celých tazích, jak se kolo hraje. Laťka = ${barLaw}; zisk nad laťkou = XP − laťka × tahy. Vyhraje největší zisk, při skoro shodě (do desetiny tahu) méně tahů; když laťku nedá žádný plán, ukážu ten s nejvíc XP za tah. Hraje-li vítěz nálety před týlem, zkusím ještě týl hned, jak jde (nálety rozdělené kolem něj, v celých tazích); vezmu to, jen když to dá o víc než desetinu tahu víc. Bloky nejvýš: týl ${K.MAX.T}×, noční ${K.MAX.N}×, nálet ${K.MAX.A}× (plán náletu výše má tolik útoků, kolik mu dovolí jeho „Počet útoků“). Prošel jsem ${cz(res.count)} ${plural(res.count, FORMS.plan)}${extraText(res)} za ${cz(res.ms)} ms.`,

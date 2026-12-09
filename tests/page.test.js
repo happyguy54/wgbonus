@@ -76,6 +76,27 @@ section('XP: the nálet preset (4.12)');
     eq('line cut and rank rule: only the lower one counts', both / plain, 0.9, 1e-9);
 }
 
+section('XP: the round planner\'s noční is the noční preset of 9.12 (× 0,875 past the line, the rank penalty multiplying)');
+{
+    const D = 3.5 * 3000 + 5 * 80 + 5000, A = 2.7 * 12000;
+    const base = { D, A, pa: 950000, pd: 1300000, war: 1, mozek: true, c: 0.25, floor: 0, cut: 0.15 };
+    const x = o => P.xpRaid(Object.assign({}, base, o));
+    ok('K.NOC.XP: c 0,25, no floor, step 0,875; týl and nálet without a step', P.K.NOC.XP.step === 0.875 && P.K.NOC.XP.c === 0.25 && P.K.NOC.XP.floor === 0
+        && P.K.TYL.XP.step === undefined && P.K.NAL.XP.step === undefined);
+    eq('step 0,875 past the line: × 0,875 (the 0,85 cut before 9.12)', x({ step: 0.875, line: true }) / x({ step: 0.875 }), 0.875, 1e-12);
+    eq('…not past it: as without a step', x({ step: 0.875 }), x({}), 1e-9);
+    eq('…a rank lead of 4 (−15 %) stays inside and multiplies: × 0,85 × 0,875', x({ step: 0.875, line: true, rankPen: -15 }) / x({ step: 0.875 }), 0.85 * 0.875, 1e-12);
+    eq('…without a step only the lower of the two counts: min(1, 0,85 ÷ 0,85) × 0,85 = 0,85', x({ line: true, rankPen: -15 }) / x({}), 0.85, 1e-12);
+    eq('#95 past the line with no rank lead: 0,875 ÷ 0,85 = +2,9 % noční XP', x({ step: 0.875, line: true }) / x({ line: true }), 0.875 / 0.85, 1e-12);
+    // the round's raids: the noční × 0,875 past the line, týl × 0,85 and nálet × 0,95 as before (the same sends, line on and off)
+    const st = line => P.roundState(Object.assign({}, GHOST, { T: 20000, M: 60000, X: 400000, myJ: 200000, myT: 60000, myM: 300000, line }));
+    const on = st(true), off = st(false);
+    const ratio = (f, send) => f(on.c, P.cloneState(on.s), { send }, true).xp / f(off.c, P.cloneState(off.s), { send }, true).xp;
+    eq('the round\'s noční: × 0,875 past the line', ratio(P.raidNocni, 200000), 0.875, 1e-12);
+    eq('the round\'s týl: × 0,85 past the line, unchanged', ratio(P.raidTyl, 30000), 0.85, 1e-12);
+    eq('the round\'s nálet: × 0,95 past the line, unchanged', ratio(P.raidNalet, 70000), 0.95, 1e-12);
+}
+
 section('replay of 7.12 with the jets really sent (raids 4–5 assumed)');
 {
     const lost = [11788, 11026, 10446, 14507, 13676, 11629, 9889, 8731, 7893];
@@ -473,9 +494,20 @@ section('combined: a nálet after týls, a noční\'s readiness, one production 
     eq('every unit counts 1 (8.12, the user): 200 000 mechs of an army of 400 000 → 77,5 %', row.rAfter, 100 - 4.5 * 10 * 200000 / 400000, 1e-9);
     const m2 = P.roundState(Object.assign({}, ROUND, { myM: 200000, army: 210000 }));
     eq('the army is at least your jets + mechs + tanks (210 000 entered, 310 000 of them)', m2.c.army, 310000);
-    // (fifth round: the drop was measured with the army as entered; kept at 4,5 on 310 000 it cut every drop by a third)
-    eq('…and the drop with it: 4,5 × 310 000 ÷ 210 000', m2.c.drop, 4.5 * 310000 / 210000, 1e-9);
-    eq('…so 200 000 mechs drop readiness as with the army of 210 000: 57,1 % (it said 71,0 %)', P.stepRound(m2.c, m2.s, 'N', 'all', true, true).rAfter, 100 - 45 * 200000 / 210000, 1e-9);
+    // (9.12, the user: readiness follows the share of the whole army, "only about the relative size of the attacking units
+    // against the whole unit pool"; until 9.12 the drop was raised with the army, 4,5 × 310 000 ÷ 210 000, and the same noční
+    // left 57,1 %)
+    ok('…and the drop stays as entered: 4,5 (not raised with the army)', m2.c.drop === 4.5 && m2.c.dropIn === 4.5, m2.c.drop);
+    eq('…so 200 000 mechs are a smaller share, of 310 000: 71,0 % (the drop raised with the army said 57,1 %)', P.stepRound(m2.c, m2.s, 'N', 'all', true, true).rAfter, 100 - 45 * 200000 / 310000, 1e-9);
+    {
+        // the same for a nálet: 70 000 of the round form's jets with 200 000 mechs and 30 000 tanks (350 000 units, army 210 000)
+        const a3 = P.roundState(Object.assign({}, ROUND, { myJ: 120000, myM: 200000, army: 210000 }));
+        const ra = P.stepRound(a3.c, P.cloneState(a3.s), 'A', { send: 70000 }, true, true);
+        ok('a nálet of 70 000 with 350 000 units on an army of 210 000: the share of 350 000 at the drop of 4,5, 91,0 % (raised 85,0 %)', a3.c.army === 350000 && a3.c.drop === 4.5
+            && Math.abs(ra.share - 70000 / 350000) < 1e-12 && Math.abs(ra.rAfter - (100 - 45 * 70000 / 350000)) < 1e-9, `${ra.share} ${ra.rAfter}`);
+        const same = P.roundState(Object.assign({}, ROUND, { myJ: 120000, myM: 200000, army: 350000 }));
+        ok('…exactly as with the army entered as 350 000', same.c.army === 350000 && P.stepRound(same.c, P.cloneState(same.s), 'A', { send: 70000 }, true, true).rAfter === ra.rAfter);
+    }
     ok('no weights per type any more', P.K.W_MECH === undefined && P.K.W_TANK === undefined && m.c.wMech === undefined);
     eq('noční: 6 % of his bases (fortified)', row.kz, 0.06 * 2243, 1e-9);
     const open = P.roundState(Object.assign({}, ROUND, { myM: 200000, fortified: false }));
@@ -579,10 +611,19 @@ section('combined: blocks up to 10 týl, 20 noční, 14 nálet (spec 6), and sai
 
 section('combined: noční when he has almost no mechs (review: more of your mechs gave a worse plan)');
 {
-    const M0 = Object.assign({}, ROUND, { M: 0 });
+    // (9.12: 400 000 mechs raise an army of 400 000 to 510 000 and, the drop as entered, lower every raid's share and with it
+    // the bar's plans: compared at the army of 510 000 for both, so only the mechs differ)
+    const M0 = Object.assign({}, ROUND, { M: 0, army: 510000 });
     const a = P.planCombined(Object.assign({}, M0, { myM: 150000 })), b = P.planCombined(Object.assign({}, M0, { myM: 400000 }));
-    ok('400 000 mechs plan at least as well as 150 000', b.plan.net >= a.plan.net - 1e-6 && b.plan.blocks.some(x => x.type === 'N'),
+    ok('400 000 mechs plan at least as well as 150 000 (army 510 000)', b.plan.net >= a.plan.net - 1e-6 && b.plan.blocks.some(x => x.type === 'N'),
         `${planStr(a.plan)} ${Math.round(a.plan.net)} / ${planStr(b.plan)} ${Math.round(b.plan.net)}`);
+    {
+        // …and with the army of 400 000 entered, at the bar of 150 000 mechs (the 400 000 raise the army, so their bar is higher)
+        const a4 = P.planCombined(Object.assign({}, M0, { myM: 150000, army: 400000 })), b40 = P.planCombined(Object.assign({}, M0, { myM: 400000, army: 400000 }));
+        const b4 = P.planCombined(Object.assign({}, M0, { myM: 400000, army: 400000, cutoff: 100 * a4.lambda / b40.rate3 }));
+        ok('…army 400 000: at one bar 400 000 mechs (army 510 000) plan better than 150 000 (43 067 against 32 260)', Math.abs(b4.lambda - a4.lambda) < 1e-6
+            && b4.plan.net >= a4.plan.net - 1e-6 && Math.round(b4.plan.net) === 43067 && Math.round(a4.plan.net) === 32260, `${Math.round(a4.plan.net)} / ${Math.round(b4.plan.net)}`);
+    }
     // 'sat': the mechs at which his soldiers (8 %), tanks and jets (12 %) lost reach their caps
     const { c, s } = P.roundState(Object.assign({}, M0, { myM: 400000 }));
     const row = P.raidNocni(c, s, 'sat', true);
@@ -655,10 +696,11 @@ section('combined: the page\'s output (#roundOut) in a browser sandbox');
     ok('a family below the bar: "nevyplatí se" with a real minus', /týl 1× týl \([^)]*\) 1 [\d  ]+ \d+ [\d  ]+ nevyplatí se \(−[\d  ]+\)/.test(full));
     ok('cutoff 150: nothing pays', text(html(Object.assign({}, ROUND, { cutoff: 150 }))).startsWith(' Nevyplatí se nic'));
     ok('týl XP per further týl: an estimate, not confirmed', /odhad z #152 Týl – XP dalších týlů/.test(full));
-    // (fifth round: the army of your 260 000 units with the drop raised to 5,6, so a raid costs as with 210 000)
-    // (8.12 refit: 8× with every jet; it was 9× at 1,7×, 65 303 XP in 50 turns)
-    ok('import with your units: compares with the best nálet alone (8× with every jet)',
-        text(html(Object.assign({}, REAL, { hisPct: 161.8 }))).includes('Samotné nálety: nejlépe 8× nálet (všechny stíhačky, nejvýš jeho strop), ~71 866 XP za 54 tahů'));
+    // (9.12: the army of your 260 000 units at the drop as entered, 4,5, so a raid is a smaller share than of 210 000; the planner
+    // sends 2,67× there, within your 80 000 jets, so the nálet alone is its raids by the round's laws. Until 9.12 the drop was raised
+    // to 5,6 and it was the search's 8× with every jet, 71 866 XP in 54 turns; 8.12 refit: it was 9× at 1,7×, 65 303 XP in 50 turns)
+    ok('import with your units: compares with the nálet alone, the planner\'s 7 raids at 2,67× by the round\'s laws',
+        text(html(Object.assign({}, REAL, { hisPct: 161.8 }))).includes('Samotné nálety: útoky plánu náletu výše, 7× nálet (2,67× jeho síly, nejvýš jeho strop), ~67 622 XP za 42 tahů'));
 }
 
 /* ------------------------------------------------------------------------
@@ -815,16 +857,17 @@ section('combined: second review (8.12)');
         const nets = [105000, 110000, 120000, 150000, 200000].map(m => atBar(Object.assign({}, H300, { myM: m }), lam).plan.net);
         ok('H300 at one bar: more mechs plan at least within 3 % of fewer', nets.every((x, k) => k === 0 || x >= 0.97 * Math.max(...nets.slice(0, k))), nets.map(Math.round).join(' → '));
     }
-    // 22: how flat the top is
+    // 22: how flat the top is (9.12: with the noční XP × 0,875 past the line no plan is within 2 % at his +465 %; at +470 % 14 are)
     {
-        const R = P.planCombined(ROUND), t = text(html(ROUND));
-        ok('placeholders: the near-tie band is shown (other plans within 2 %)', !!R.band && R.band.count >= 1 && t.includes('Vrchol je plochý'), R.band && JSON.stringify(R.band));
+        const o = Object.assign({}, ROUND, { hisPct: 470 }), R = P.planCombined(o), t = text(html(o));
+        ok('placeholders at his +470 %: the near-tie band is shown (other plans within 2 %)', !!R.band && R.band.count >= 1 && t.includes('Vrchol je plochý'), R.band && JSON.stringify(R.band));
     }
     // 24: the import with 134 000 mechs: its noční needs 131 000 of them (8.12 refit; it was 133 500 in its 7th raid)
     const t134 = text(html(Object.assign({}, REAL, { hisPct: 161.8, myM: 134000 })));
     ok('import, 134 000 mechs: a block whose least send is within 3 % of your stock is flagged', /Noční: 8\. útok potřebuje 131 000 z vašich 134 000 mechů \(1,2× jeho síly; rezerva 2,3 %\)/.test(t134), (t134.match(/Noční: \d+\. útok[^.]*\./) || [''])[0]);
     // 25: what the last block's next raids would give
-    ok('import: "keep going" shows the last block\'s next raids, those above cutoff × the bar, and all', /Když jiný cíl nemáte, můžete pokračovat: další noční dá ~[\d  ]+ XP za tah; laťka je [\d  ]+; dalších 5 \(dokud dávají aspoň 80 % laťky\) ~[\d  ]+ XP za 39 tahů \([\d  ]+ XP za tah\); všech 14 celkem/.test(lawImp),
+    // (9.12: 8 in 55 turns, all 16; it was 5 in 39, all 14)
+    ok('import: "keep going" shows the last block\'s next raids, those above cutoff × the bar, and all', /Když jiný cíl nemáte, můžete pokračovat: další noční dá ~[\d  ]+ XP za tah; laťka je [\d  ]+; dalších 8 \(dokud dávají aspoň 80 % laťky\) ~[\d  ]+ XP za 55 tahů \([\d  ]+ XP za tah\); všech 16 celkem/.test(lawImp),
         (lawImp.match(/Když jiný cíl nemáte[^.]*\./) || [''])[0]);
     // 28: a 'sat' block that only sends the minimum is not "strop jeho ztrát"
     {
@@ -987,9 +1030,11 @@ section('combined: third review (8.12)');
     // C5: the line above the nálet planner
     {
         // (recheck 8.12: it said "vynese víc" next to a lower XP per turn, without totals or the round's net. 8.12 refit: the
-        // planner sends 100 600 jets on the import, more than the round form's 80 000, and the line says that instead: 120 000)
+        // planner sent 100 600 jets on the import, more than the round form's 80 000: 120 000. 9.12: the army of those 300 000
+        // units at the drop as entered, so the planner sends 80 900; it was 5× nálet, 1× týl, 5× noční, 132 236 XP in 103 turns,
+        // net 17 208, the planner 68 626 XP in 51 turns, net 11 671)
         const n1 = text(W.planNote(W.planCombined(Object.assign({}, IMPU, { myJ: 120000 })))).trim();
-        ok('týl and noční win: a line above the nálet planner says so, with totals, turns and both nets at the round\'s bar', /^Celé kolo níže vynese víc celkem i nad laťkou kola \(1 117 XP za tah, z nejlepšího plánu jakéhokoli typu\): 5× nálet \(jeho strop\), pak 1× týl \(všechny tanky\), pak 5× noční \(minimum 1,2× jeho síly\), ~132 236 XP za 103 tahů, zisk 17 208; tento plán náletu dá ~68 626 XP za 51 tahů, zisk 11 671\.$/.test(n1), n1);
+        ok('týl and noční win: a line above the nálet planner says so, with totals, turns and both nets at the round\'s bar', /^Celé kolo níže vynese víc celkem i nad laťkou kola \(1 552 XP za tah, z nejlepšího plánu jakéhokoli typu\): 5× nálet \(jeho strop\), pak 1× týl \(všechny tanky\), pak 3× noční \(minimum 1,2× jeho síly\), ~111 301 XP za 63 tahů, zisk 13 513; tento plán náletu dá ~62 440 XP za 35 tahů, zisk 8 113\.$/.test(n1), n1);
         // the planner's run below the round's bar: "při ní se nevyplatí" (the clitic in second position)
         const n3 = text(W.planNote(W.planCombined(Object.assign({}, ROUND, { cutoff: 95, T: 9982, myJ: 120000, army: 500000 })))).trim();
         ok('…and when the planner\'s run does not pay at it: "při ní se nevyplatí"', /; tento plán náletu dá( podle zákonů kola)? ~[\d  ]+ XP za \d+ tahů, při ní se nevyplatí \(−[\d  ]+\)\.$/.test(n3) && !n3.includes('nevyplatí se'), n3);
@@ -1013,9 +1058,10 @@ section('combined: third review (8.12)');
         && idx.includes('22 útoků #95 na .ghosta (6.–7. 12.) se známým počtem stíhaček ±0,6 %') && idx.includes('52 náletů mazea a dalších ±2,5 %') && !idx.includes('6 ze 7'));
     // B1: týls or nálety before the first noční: their count depends on the noční estimates
     {
-        const tr = text(html(ROUND)), ti = text(html(IMPU)), tn = text(html(Object.assign({}, ROUND, { myT: '', myJ: '' })));
-        ok('placeholders and import: the count before the first noční depends on the noční estimates; measure with the first noční',
-            [tr, ti].every(t => t.includes('závisí i na odhadu nočního') && t.includes('až 1. noční: zapište, kolik mechů jste poslali a ztratili') && t.includes('pokud sedí odhad nočního (níže)')));
+        // (the near-tie band's "pokud sedí odhad nočního": 9.12, the placeholders have no band at his +465 %, at +470 % they do)
+        const tr = text(html(ROUND)), ti = text(html(IMPU)), tn = text(html(Object.assign({}, ROUND, { myT: '', myJ: '' }))), tb = text(html(Object.assign({}, ROUND, { hisPct: 470 })));
+        ok('placeholders (his +470 %) and import: the count before the first noční depends on the noční estimates; measure with the first noční',
+            [tb, ti].every(t => t.includes('závisí i na odhadu nočního') && t.includes('až 1. noční: zapište, kolik mechů jste poslali a ztratili') && t.includes('pokud sedí odhad nočního (níže)')));
         ok('…not when the noční comes first', !tn.includes('závisí i na odhadu nočního'), tn.slice(0, 300));
         ok('…and that 30 % other constants move it by one to several raids (recheck: "o několik", on the import it was one)', [tr, ti].every(t => t.includes('mohou počet těchto útoků posunout o jeden až několik')));
         ok('placeholders: the earliest point a noční is possible (and his readiness there)', /Noční jde už po \d+\. útoku: když ho zahrajete tam, dozvíte se to dřív \(při jeho 79 % ale ztráta ukáže i neměřený vliv jeho připravenosti\)\./.test(tr),
@@ -1025,7 +1071,8 @@ section('combined: third review (8.12)');
     {
         const I134 = Object.assign({}, IMPU, { myM: 134000 }), R = P.planCombined(I134), t = text(html(I134));
         ok('import, 134 000 mechs: the tight noční at his 84 % says the readiness link was never measured', t.includes('Běží navíc při jeho připravenosti 84 %: jak na ní závisí jeho síla u nočního, se nikdy neměřilo'));
-        ok('…and shows a plan with at least 5 % slack', !!R.alt && R.alt.slack >= 0.05 && /Plán s rezervou aspoň 5 % u nočního: [^~]+~[\d  ]+ XP za \d+ tahů, zisk [\d  ]+ místo 20 562 \(rezerva \d+,\d %\)\./.test(t),
+        // (9.12: the winner nets 16 192; it was 20 562)
+        ok('…and shows a plan with at least 5 % slack', !!R.alt && R.alt.slack >= 0.05 && /Plán s rezervou aspoň 5 % u nočního: [^~]+~[\d  ]+ XP za \d+ tahů, zisk [\d  ]+ místo 16 192 \(rezerva \d+,\d %\)\./.test(t),
             (t.match(/Plán s rezervou[^~]*~[^.]*\./) || [''])[0]);
     }
     // D1, D2, D6: tags, the evidence count, his multiplier vs his strength
@@ -1046,9 +1093,12 @@ section('combined: third review (8.12)');
     }
     // P1 (fourth round, 8.12): every unit counts 1 in the readiness drop (the user; help 6.2.4: the bigger the part of
     // the army that attacks, the more it drops). The 0.5 fitted to these turns is gone. Noční sends are never in the
-    // messages (the fit inferred them), so what a noční costs in readiness is unmeasured: with the inferred sends
-    // #152's noční cost far more turns than seen, and fit only if fewer mechs went or a noční drops readiness less per unit
-    // than the 78k → 83 % nálet (sixth round: not "or the army was larger", which the drop raised with the army rules out).
+    // messages (the fit inferred them). With the inferred sends, the form's army of 210 000 and its drop of 4,5 (78k → 83 %),
+    // #152's noční cost far more turns than seen (97 and 78 against 59,8 and 49,0); until 9.12 that stayed a puzzle, because the
+    // drop was raised with the army, so a larger army could not explain it. Since 9.12 readiness follows the share of the whole
+    // army with the drop as entered (the user: "only about the relative size of the attacking units against the whole unit
+    // pool"), and the army explains it: with the drop measured on his real army of 8.12 (92k jets of ~170k units → 81 %: 3,5)
+    // and the ~330 000-360 000 units #95 had on 3.-4.12 (he then lost ~375 000 mechs in noční), they cost about what was seen.
     {
         const S12 = [['T', 15525], ...[225, 199, 244, 258, 230, 210].map(b => ['A', b / 0.0097]), ['T', 27125], ...[208, 180, 156].map(b => ['A', b / 0.0097]),
             ...[27938, 25700, 23650, 21763, 20013, 18413].map(x => ['T', x]), ...[148532, 143225, 142796, 138460, 138668, 135055, 135768, 132712, 133839].map(x => ['N', x])];
@@ -1061,24 +1111,30 @@ section('combined: third review (8.12)');
         };
         // the turns between noční seen from #95's prestiž quanta (fit/verify-nocni): 59,8 for 8 on 4.12, 49,0 for 7 on 3.12
         const p3 = Object.assign({}, P152_3, { genLevel: 8 }), al = o => Object.assign({}, o, { dotace: 'always' });
+        // the share law (9.12): his army then and the drop measured on his real army
+        const at = (o, army) => Object.assign({}, o, { army, drop: 3.5 });
+        const n4 = turns(at(P152_4, 360000), S12, 17, 25), n3 = turns(at(p3, 360000), S10, 16, 23);
+        ok('#152, dotace from 90 %, army 360 000, drop 3,5: the 8 noční of 4.12 cost 61 turns (59,8 seen), the 7 of 3.12 47 (49,0 seen), within 3 of both',
+            n4 === 61 && n3 === 47 && Math.abs(n4 - 59.8) <= 3 && Math.abs(n3 - 49.0) <= 3, `${n4} / ${n3}`);
+        ok('…with 330 000 … 360 000 units 61-64 and 47-48 (108,8 seen in all)', [330000, 340000, 350000, 360000].every(a => {
+            const x = turns(at(P152_4, a), S12, 17, 25), y = turns(at(p3, a), S10, 16, 23);
+            return x >= 61 && x <= 64 && y >= 47 && y <= 48;
+        }), [330000, 360000].map(a => `${turns(at(P152_4, a), S12, 17, 25)},${turns(at(p3, a), S10, 16, 23)}`).join(' / '));
         // (8.12 refit: 96 and 77 with the old nálet laws: the nálety before them bank a little less)
-        eq('#152 4.12, dotace from 90 %: the 8 noční after týls and nálety cost 97 turns (59,8 seen)', turns(P152_4, S12, 17, 25), 97);
-        eq('#152 3.12: the 7 noční cost 78 turns (49,0 seen)', turns(p3, S10, 16, 23), 78);
+        eq('…with the old per-unit drop (the form\'s army 210 000, drop 4,5) they cost 97 and 78 turns: 175 against 108,8 seen', [turns(P152_4, S12, 17, 25), turns(p3, S10, 16, 23)].join(), '97,78');
         eq('…with dotace every turn 71 and 57', [turns(al(P152_4), S12, 17, 25), turns(al(p3), S10, 16, 23)].join(), '71,57');
-        // (sixth round: not "with a larger army": the drop read on 210 000, 78k → 83 %, rises with the army, so the same raids
-        // drop readiness as much; a noční dropping less per unit than that nálet would fit)
-        eq('…they fit if a noční drops readiness less per unit than the 78k → 83 % nálet: at 70 % of its drop (dotace every turn) 60 and 49',
-            [turns(Object.assign(al(P152_4), { drop: 4.5 * 0.7 }), S12, 17, 25), turns(Object.assign(al(p3), { drop: 4.5 * 0.7 }), S10, 16, 23)].join(), '60,49');
-        eq('…not with a larger army: 300 000 with the drop raised in proportion (78k → 83 % as read) gives 72 and 58, as 71 and 57',
+        // (until 9.12 the drop was raised with the army, which ruled the army out: 300 000 with the drop raised in proportion
+        // gave 72 and 58 with dotace every turn, as 71 and 57)
+        eq('…the old rule could not fit them with a larger army: 300 000 with the drop raised in proportion (dotace every turn) 72 and 58',
             [turns(Object.assign(al(P152_4), { army: 300000, drop: 4.5 * 300 / 210 }), S12, 17, 25), turns(Object.assign(al(p3), { army: 300000, drop: 4.5 * 300 / 210 }), S10, 16, 23)].join(), '72,58');
-        eq('…or with 80 % of the inferred mechs (dotace every turn): 62 and 49', [turns(al(P152_4), S12, 17, 25, 0.8), turns(al(p3), S10, 16, 23, 0.8)].join(), '62,49');
         ok('index.html: no weight per unit type in the round form', !/name="wMech"|name="wTank"/.test(idx)
-            && /všechny vaše jednotky i s bunkry, každá počítá 1/.test(formOf('planForm')));
+            && /všechny vaše jednotky, které teď máte, i s bunkry; každá počítá 1/.test(formOf('planForm')));
         const ft = text(html(ROUND));
         ok('noční check: asks for the mechs sent and the readiness before and after it', ft.includes('Zapište, kolik mechů jste poslali a jakou připravenost jste měli před ním a hned po něm')
             && /Plán počítá každou jednotku jako 1: ~[\d,]+ → ~[\d,]+ %\./.test(ft), (ft.match(/Zapište, kolik mechů[^]*?%\./) || [''])[0]);
-        ok('law text: the noční readiness cost is unmeasured (97 turns against ~60 on #152), and one noční settles it', ft.includes('U nočního se to nikdy neměřilo')
-            && ft.includes('8 nočních (4. 12.) stálo 97 tahů (s dotací v každém tahu 71), viděno ~60') && ft.includes('rozhodne jeden noční s počtem poslaných mechů a připraveností před ním a po něm'));
+        // (the page's law text as written before 9.12: it still calls the 97 turns a puzzle, which the army now explains, above)
+        ok('law text (9.12): #152\'s noční turns fit with the army he had then (~330-360k) and the drop measured on ~170k; per unit (before 9.12) 97 and 78', !ft.includes('U nočního se to nikdy neměřilo')
+            && ft.includes('seděly tahy mezi nočními (viděno ~60 a 49) s armádou ~330–360 tisíc jednotek') && ft.includes('vycházelo 97 a 78 tahů') && !ft.includes('rozhodne jeden noční'));
     }
     // P2: "keep going" names the raids above cutoff × the bar, and a next raid that only ties the bar
     {
@@ -1105,8 +1161,9 @@ section('combined: third review (8.12)');
     // bar, by more than a tenth of a turn's worth and 2 %, and with both nets; it compared total XP × 1,1)
     {
         const o = Object.assign({}, REAL, { myJ: 75000 }), R = P.planCombined(o), t = text(html(o));
+        // (9.12: the army of your 255 000 units at the drop as entered; it was 9× nálet, 100 764 XP in 63 turns, net 18 110 at 1 312)
         ok('ghost\'s real units, 75 000 jets (76 200 needed): no plan; the round with just enough jets, its net at its own bar', !R.plan && !!R.nearMiss
-            && R.nearMiss.type === 'A' && R.nearMiss.stock === 76200 && /S 76 200 stíhačkami \(o 1 200 víc, ~1,0 tahu výroby\) by kolo dalo ~100 764 XP za 63 tahů \(1 599 XP za tah\), zisk 18 110 při laťce 1 312: 9× nálet/.test(t),
+            && R.nearMiss.type === 'A' && R.nearMiss.stock === 76200 && /S 76 200 stíhačkami \(o 1 200 víc, ~1,0 tahu výroby\) by kolo dalo ~105 910 XP za 65 tahů \(1 629 XP za tah\), zisk 20 561 při laťce 1 313: 10× nálet/.test(t),
             (t.match(/S 76 200[^.]*\./) || [''])[0]);
         // the recheck's case: 44 700 mechs would plan no noční, and net only +245 here (under 2 %): no note
         const q = Object.assign({}, DEF, { J: 17730, hisPct: 161.8, rH0: 84, T: 22119, M: 88225, X: 394059, myJ: 120000, myM: 44221, myT: 50000 });
@@ -1126,7 +1183,8 @@ section('combined: third review (8.12)');
     }
     // P6: his strop below the 1.2× minimum: the nálet block sends the minimum, and says so
     {
-        // (an army of 259 000 = your units: with 210 000 the drop is raised with it and the noční no longer pays)
+        // (an army of 259 000 = your units; until 9.12 one of 210 000 was raised to them with the drop raised too, and the noční
+        // no longer paid; now 210 000 plans the same as 259 000)
         const o = Object.assign({}, P152_3, { B: 8200, army: 259000 }), R = P.planCombined(o), t = text(html(o));
         ok('#152, bunkers 8 200: "minimum 1,2× jeho síly; jeho strop je níž", not "jeho strop"', R.plan.blocks[0].pol === 'cap' && /10× nálet \(minimum 1,2× jeho síly; jeho strop je níž, /.test(t)
             && /všechny tři 10× nálet \(minimum 1,2× jeho síly\), pak/.test(t), (t.match(/všechny tři \d+× nálet \([^)]*\)/) || [''])[0]);
@@ -1217,12 +1275,20 @@ section('fourth round: the nálet planner recommends the smallest size within 1 
         && text(sizes).includes('1,20×, doporučeno') && text(sizes).includes('1,25×, do 1 %') && text(sizes).includes('1,30×, do 1 %') && !text(sizes).includes('nejvíc'), `${rows} rows`);
     ok('…and its hint says why, and that the nets are averaged with the sizes around them', h.includes('Zisk každé velikosti porovnávám zprůměrovaný s velikostmi do ±0,03× jeho síly kolem ní')
         && h.includes('Velikosti, které takhle vyjdou do 1 % od nejlepší, jsou podbarvené') && h.includes('Vybírám z jemnější řady (po 0,01× jeho síly)'));
-    // your units of the round form raise the army (every unit counts 1), and the drop with it (fifth round): the planner re-plans and says so
+    // your units of the round form raise the army (every unit counts 1); since 9.12 the drop stays as entered, so the same raid is a
+    // smaller share (until 9.12 it was raised with the army, to 8,8): the planner re-plans and says so
     pg.round.elements.myM.value = '300000'; pg.round.fire('input'); pg.flush();
-    ok('the round form\'s 410 000 units raise the army of 210 000 in the nálet planner too, and the drop with it, said so', text(pg.nodes.planOut.innerHTML)
-        .includes('Vaše armáda celkem (210 000) je menší než vaše stíhačky, mechové a tanky v kole níže (410 000): počítám s 410 000. Zadaný pokles 4,5 na 10 % armády platí pro armádu 210 000, proto ho úměrně zvedám na 8,8: stejný útok tak ubere stejně připravenosti.'));
-    ok('…and in the round, shortly (the planner above says it in full)', text(pg.nodes.roundOut.innerHTML).includes('Armádu a pokles počítám jako v plánovači náletu výše: 410 000 jednotek, pokles 8,8 na 10 % armády.')
+    ok('the round form\'s 410 000 units raise the army of 210 000 in the nálet planner too, the drop as entered, said so', text(pg.nodes.planOut.innerHTML)
+        .includes('Vaše armáda celkem (210 000) je menší než vaše stíhačky, mechové a tanky v kole níže (410 000): počítám s 410 000. Pokles 4,5 na 10 % armády platí pro podíl z celé armády, takže stejný útok je z větší armády menší podíl a ubere méně. '
+            + 'Zadejte celou armádu i s bunkry (všechny jednotky, které teď máte) a pokles změřený na ní.') && !text(pg.nodes.planOut.innerHTML).includes('zvedám'));
+    ok('…and in the round, shortly (the planner above says it in full)', text(pg.nodes.roundOut.innerHTML).includes('Armádu počítám jako v plánovači náletu výše: 410 000 jednotek, pokles 4,5 na 10 % armády.')
         && !text(pg.nodes.roundOut.innerHTML).includes('Zadejte celou armádu'));
+    // the planner's first raid: the share of 410 000 at the drop of 4,5
+    {
+        const b = P.planBest(Object.assign({}, GHOST, { myJ: 80000, myM: 300000, myT: 30000 })), r1 = b.run.rows[0];
+        ok('…the nálet planner\'s first raid: drop 4,5 × 10 × its send ÷ 410 000 (armyRaised: to 410 000, the drop 4,5 kept)', b.run.armyRaised.to === 410000 && b.run.armyRaised.dropTo === 4.5
+            && Math.abs(r1.rAfter - (100 - 45 * r1.send / 410000)) < 1e-9, `${r1.send} ${r1.rAfter}`);
+    }
     // a start of your own: within 1 % or not
     const own = P.planBest(Object.assign({}, GHOST, { start: 90000 })), rec = own.sweep[own.bestIdx];
     ok('a start of 90 000: the recommended size beside it', own.own && rec.start < 90000 && own.plan.netAvg < own.near.lim);
@@ -1267,18 +1333,24 @@ section('fourth round: why the round\'s blocks come where they do');
     ok('placeholders: the noční, not possible at his start, says when it is and what it needs', ex.includes('Noční jde až po 3 týlech: na jeho začátku potřebuje 120 300 mechů, po nich 95 000; máte 100 000. Plán ho hraje až po 13. útoku, kdy stačí 72 200.'), ex.slice(0, 300));
     ok('…the týls below the bar say why the plan plays them (his defence lower, production banked, in turns)', /Útoky 1\.–6\. \(týly\) dávají samy jen ~351 XP za tah \(laťka 1 510\); plán je hraje, protože jeho obrana pak bude o 30 % nižší a výroba jejich tahů jde do zásoby \(~9,3 tahu\) na pozdější náhradu ztrát\./.test(ex), ex);
     ok('…in 2-4 sentences right under the verdict', /<\/p><p class="round-explain">/.test(h) && text(para).split(/\.\s+(?=[A-ZÚŽČŘŠ0-9])/).length <= 4);
-    // the user's round: only nálet pays; the closest combination with týl, and the best with noční and what its noční costs
-    // (fifth round: the drop raised with the army to 8,4, so a raid costs as measured; with 4,5 on 392 000 it was 7× nálet,
-    // týl + nálet "zisk 5 361")
-    const u = text(html(UROUND));
-    // (seventh round: the planner's 5 raids by the round's laws, 33 120 XP where the planner counts 33 168, the same 22 turns.
-    // 8.12 refit: its 4 raids, 26 759 XP in 17 turns, the same by both counts)
-    ok('the user\'s round: the nálet planner\'s 4× nálet; týl + nálet comes closest, its týl only after 11 nálety (65 000 tanks needed at his start)',
-        u.startsWith(' Nejvíc vynesou samotné nálety – útoky plánu náletu výše: 4× nálet (minimum 1,2× jeho síly; jeho strop je níž, 38 700 → 27 200 stíhaček). Celkem ~ 26 759 XP za 17 tahů')
-        && u.includes('Týl ani noční tažení se nevyplatí (níže). Nejblíž laťce je týl + nálet (zisk −8 073). Týl jde až po 11 náletech: na jeho začátku potřebuje 65 000 tanků, po nich 51 500; máte 52 000.'), u.slice(0, 700));
-    ok('…and the noční: only after 12 nálety and 7 týls, then one noční with all 260 000 mechs takes 52 points of readiness (16 turns back)',
-        u.includes('Noční jde až po 12 náletech a 7 týlech (kombinace všech tří typů, zisk −26 188): na jeho začátku potřebuje 424 800 mechů, po nich 257 600; máte 260 000. Jeden noční s 260 000 mechy (62 % armády) vám pak ubere 52 bodů připravenosti (z 99 na 46 %): dopřipravení 16 tahů.'), u.slice(300, 1100));
-    ok('…and that its army counts 392 000 units with the drop raised to 8,4', u.includes('Armádu a pokles počítám jako v plánovači náletu výše: 392 000 jednotek, pokles 8,4 na 10 % armády.'));
+    // the user's round: all three types; when the týl and the noční go and why the nálety before them are played, and what its
+    // noční costs. (9.12: the army of his 392 000 units at the drop as entered, 4,5, so a raid is a smaller share than of 210 000,
+    // and the noční XP × 0,875 past the line. Fifth round to 9.12 the drop was raised with the army to 8,4: the nálet planner's
+    // 4× nálet, 26 759 XP in 17 turns; týl + nálet −8 073; one noční of all 260 000 mechs took 52 points, 16 turns back. Fourth
+    // round, 4,5 on 392 000 with the noční XP × 0,85: 7× nálet, týl + nálet "zisk 5 361")
+    const u = text(html(UROUND)), Ru = P.planCombined(UROUND);
+    ok('the user\'s round: 14× nálet, 7× týl, 10× noční, 255 649 XP in 184 turns; the týl only after 11 nálety (65 000 tanks needed at his start), played after the 14th',
+        u.startsWith(' Nejvíc vynese: 14× nálet (minimum 1,2× jeho síly; jeho strop je níž, 38 700 → 14 500 stíhaček), pak 7× týl (minimum, 50 200 → 31 500 tanků), pak 10× noční (1,2× jeho síly, nejvýš strop jeho ztrát, 253 300 → 171 400 mechů). Celkem ~ 255 649 XP za 184 tahů')
+        && u.includes('Týl jde až po 11 náletech: na jeho začátku potřebuje 65 000 tanků, po nich 51 500; máte 52 000. Plán ho hraje až po 14. útoku, kdy stačí 50 200'), u.slice(0, 700));
+    {
+        const n = Ru.run.rows.find(r => r.type === 'N');
+        ok('…and the noční: only after 14 nálety and 6 týls, played after the 21st; its first 253 300 mechs are 63 % of the army of 405 000 then: 28 points of readiness at the drop of 4,5 (100 → 71,9 %, 11 turns back)',
+            u.includes('Noční jde až po 14 náletech a 6 týlech: na jeho začátku potřebuje 424 800 mechů, po nich 257 000; máte 260 000. Plán ho hraje až po 21. útoku, kdy stačí 253 300.')
+            && !!n && Math.round(n.send / 100) === 2533 && Math.abs(n.share - n.send / n.army) < 1e-12 && Math.round(n.army / 1000) === 405
+            && Math.abs(n.rAfter - (n.rBefore - 45 * n.share)) < 1e-9 && Math.abs(n.rAfter - 71.9) < 0.05 && n.readyTurns === 11,
+            n && `${Math.round(n.send)} / ${Math.round(n.army)} ${n.rBefore} → ${n.rAfter.toFixed(2)}, ${n.readyTurns}`);
+    }
+    ok('…and that its army counts 392 000 units, the drop 4,5 as entered', u.includes('Armádu počítám jako v plánovači náletu výše: 392 000 jednotek, pokles 4,5 na 10 % armády.') && !u.includes('8,4 na 10 %'));
 }
 
 section('fourth round: týl as soon as it is possible (the nálet block split around it)');
@@ -1286,15 +1358,17 @@ section('fourth round: týl as soon as it is possible (the nálet block split ar
     // his 14 500 tanks, 120 000 mechs, 200 000 soldiers at +465 %; your army 400 000, 30 000 tanks, 150 000 mechs
     const o = Object.assign({}, REAL, { hisPct: 465, army: 400000, myT: 30000, myM: 150000, T: 14500, M: 120000, X: 200000 });
     const R = P.planCombined(o), t = text(html(o));
-    // (8.12 refit: A2 T5 A6 N9 at 1,2×; it was A2 T4 A8 N11 with every jet, 5 801 more)
-    ok('the týl after 2 nálety, the other 6 after it: adopted, it nets 3 274 more (2,4 turns\' worth)', planStr(R.plan) === 'A2(1.20) T5(all) A6(1.20) N9(sat)'
-        && R.split.adopt && R.split.first === 2 && Math.round(R.split.best.net - R.split.baseNet) === 3274 && R.plan.split, planStr(R.plan));
-    ok('…the run is that plan, in whole turns', R.run.xp === R.plan.xp && R.run.turns === R.plan.turns && R.run.rows.length === 22);
-    ok('…said so', t.includes('Týl jde až po 2 náletech: na jeho začátku potřebuje 31 700 tanků, po nich 30 000; máte 30 000; takhle dřív vynese o 3 274 XP víc nad laťkou, než kdyby šel až po všech 8 náletech.'));
-    // not adopted: the import with your units (týl possible from his start, after 4 nálety in the plan)
+    // (9.12, the noční XP × 0,875: A2 T5 A6 N11, 3 665 more. 8.12 refit: A2 T5 A6 N9 at 1,2×, 3 274 more; it was A2 T4 A8 N11
+    // with every jet, 5 801 more)
+    ok('the týl after 2 nálety, the other 6 after it: adopted, it nets 3 665 more (2,7 turns\' worth)', planStr(R.plan) === 'A2(1.20) T5(all) A6(1.20) N11(sat)'
+        && R.split.adopt && R.split.first === 2 && Math.round(R.split.best.net - R.split.baseNet) === 3665 && R.plan.split
+        && Math.abs((R.split.best.net - R.split.baseNet) / R.lambda - 2.7) < 0.05, `${planStr(R.plan)} ${((R.split.best.net - R.split.baseNet) / R.lambda).toFixed(2)}`);
+    ok('…the run is that plan, in whole turns', R.run.xp === R.plan.xp && R.run.turns === R.plan.turns && R.run.rows.length === 24);
+    ok('…said so', t.includes('Týl jde až po 2 náletech: na jeho začátku potřebuje 31 700 tanků, po nich 30 000; máte 30 000; takhle dřív vynese o 3 665 XP víc nad laťkou, než kdyby šel až po všech 8 náletech.'));
+    // not adopted: the import with your units (týl possible from his start, after 6 nálety in the plan; 4 before 9.12, 1 625 less)
     const I = P.planCombined(IMPU), ti = text(html(IMPU));
     ok('import with your units: týl possible from his start; earlier it nets less, so not adopted, and said so', I.split && I.split.first === 0 && !I.split.adopt
-        && ti.includes('Týl jde už od začátku (potřebuje 22 400 tanků, máte 30 000); plán ho hraje po 4. útoku; dřív zahraný (zbylé nálety po něm) by vynesl o 1 625 XP méně nad laťkou.'), (ti.match(/Týl jde už[^.]*\./) || [''])[0]);
+        && ti.includes('Týl jde už od začátku (potřebuje 22 400 tanků, máte 30 000); plán ho hraje po 6. útoku; dřív zahraný (zbylé nálety po něm) by vynesl o 1 827 XP méně nad laťkou.'), (ti.match(/Týl jde už[^.]*\./) || [''])[0]);
     ok('no nálet before a týl: nothing to split', P.planCombined(ROUND).split === null);
 }
 
@@ -1304,7 +1378,8 @@ section('fourth round: production banked for another attack type (the round form
         && formOf('roundForm').includes('Výroba během útoků jde do zásoby i pro další typ útoku'));
     const R = P.planCombined(ROUND), off = Object.assign({}, ROUND, { bankAcross: false }), Ro = P.planCombined(off);
     ok('placeholders: the other setting plans another round, shown in one line with its totals', !!R.bankAlt && !R.bankAlt.bankAcross
-        && text(html(ROUND)).includes('Kdyby výroba během útoků jednoho typu nenahrazovala ztráty jiného typu (zaškrtávátko „Výroba během útoků jde do zásoby i pro další typ útoku“), bylo by kolo 5× týl (všechny tanky), pak 9× nálet (1,2× jeho síly, nejvýš jeho strop), pak 16× noční (strop jeho ztrát): ~251 452 XP za 148 tahů = 1 699 XP za tah.'));
+        // (9.12, the noční XP × 0,875: it was ~251 452 XP, 1 699 XP za tah)
+        && text(html(ROUND)).includes('Kdyby výroba během útoků jednoho typu nenahrazovala ztráty jiného typu (zaškrtávátko „Výroba během útoků jde do zásoby i pro další typ útoku“), bylo by kolo 5× týl (všechny tanky), pak 9× nálet (1,2× jeho síly, nejvýš jeho strop), pak 16× noční (strop jeho ztrát): ~256 010 XP za 148 tahů = 1 730 XP za tah.'));
     ok('…unchecked: that plan, chosen and played without the bank (the run is the plan)', planStr(Ro.plan) === planStr(R.bankAlt.plan) && Ro.run.xp === Ro.plan.xp && Ro.run.turns === Ro.plan.turns
         && Ro.run.rows.filter((r, k) => k && r.block !== Ro.run.rows[k - 1].block).every(r => r.bank === 0));
     ok('…and the line names the checked setting\'s plan', !!Ro.bankAlt && Ro.bankAlt.bankAcross && text(html(off)).includes('Kdyby výroba během útoků šla do zásoby i pro další typ útoku'));
@@ -1322,39 +1397,48 @@ section('fourth round: the recheck\'s findings');
     // with only nálet the round is the planner's plan and says "Nevyplatí se nic" as it does)
     const z = Object.assign({}, ROUND, { yourPct: 200, hisPct: 161.8, dotace: 'always', target: 100, start: 30000, myJ: 80000 });
     const tz = text(html(z));
-    ok('0 raids at your "Začít s": named as the cause, and the nálet alone at the round\'s bar', tz.includes('Plán náletu výše s vaším začátkem 30 000 stíhaček („Začít s“) nedá svou laťku ani prvním útokem; při laťce kola 1 937 tu samotné nálety jsou 3× nálet (všechny stíhačky, nejvýš jeho strop): ~34 572 XP za 15 tahů, zisk 5 523.')
+    // (9.12, the noční XP × 0,875: the bar 1 994, net 4 669; it was 1 937 and 5 523)
+    ok('0 raids at your "Začít s": named as the cause, and the nálet alone at the round\'s bar', tz.includes('Plán náletu výše s vaším začátkem 30 000 stíhaček („Začít s“) nedá svou laťku ani prvním útokem; při laťce kola 1 994 tu samotné nálety jsou 3× nálet (všechny stíhačky, nejvýš jeho strop): ~34 572 XP za 15 tahů, zisk 4 669.')
         && !tz.includes('počítá ve zlomcích tahu)'), (tz.match(/Plán náletu výše[^.]*\./) || [''])[0]);
 }
 
 /* The fifth round (8.12): the reviews of the fourth. */
-section('fifth round: the army raised to your units keeps the drop as measured (78k of ~210k → 83 %)');
+// (9.12, the user: readiness follows the share of the whole army, "only about the relative size of the attacking units against the
+// whole unit pool"; the drop per 10 % is the one entered. From the fifth round to 9.12 the army raised to your units raised the drop
+// in proportion, so a raid cost as on the army entered; the fourth round's "halved drop", 4,5 on 392 000, is now the rule)
+section('fifth round, since 9.12: the army raised to your units, the drop as entered: the same raid is a smaller share');
 {
     const units = { myJ: 80000, myM: 260000, myT: 52000 };
-    for (const [h, r1] of [[465, 84.8], [585, 81.6]]) {
-        const a = P.planBest(Object.assign({}, USER, { hisPct: h })), b = P.planBest(Object.assign({}, USER, { hisPct: h }, units));
-        ok(`your form at his +${h} %: with your 392 000 units the first raid leaves the same ${String(r1).replace('.', ',')} % and the size stays 1,20× (the halved drop said 91 % / 90 % and 1,32× / 1,26×)`,
-            Math.abs(a.run.rows[0].rAfter - r1) < 0.05 && Math.abs(b.run.rows[0].rAfter - a.run.rows[0].rAfter) < 1e-9
-            && Math.abs(b.plan.start / b.plan.first.unit - 1.2) < 1e-9 && b.run.armyRaised.to === 392000 && Math.abs(b.run.armyRaised.dropTo - 4.5 * 392000 / 210000) < 1e-9,
-            `${a.run.rows[0].rAfter.toFixed(1)} / ${b.run.rows[0].rAfter.toFixed(1)} %, ${(b.plan.start / b.plan.first.unit).toFixed(2)}×`);
+    for (const [h, r1, r2, x] of [[465, 84.8, 91.4, 1.27], [585, 81.6, 90.2, 1.2]]) {
+        const a = P.planBest(Object.assign({}, USER, { hisPct: h })), b = P.planBest(Object.assign({}, USER, { hisPct: h }, units)), q = b.run.rows[0];
+        ok(`your form at his +${h} %: with your 392 000 units the first raid is a share of 392 000 at the drop of 4,5 and leaves ${String(r2).replace('.', ',')} % (${String(r1).replace('.', ',')} % on 210 000), the size ${x.toFixed(2).replace('.', ',')}× (the drop raised to 8,4 kept 1,20× and ${String(r1).replace('.', ',')} %)`,
+            Math.abs(a.run.rows[0].rAfter - r1) < 0.05 && Math.abs(q.rAfter - r2) < 0.05 && Math.abs(q.rAfter - (100 - 45 * q.send / 392000)) < 1e-9
+            && Math.abs(b.plan.start / b.plan.first.unit - x) < 0.005 && b.run.armyRaised.to === 392000 && b.run.armyRaised.dropTo === 4.5,
+            `${a.run.rows[0].rAfter.toFixed(1)} / ${q.rAfter.toFixed(1)} %, ${(b.plan.start / b.plan.first.unit).toFixed(2)}×`);
     }
     const r78 = x => P.planRound(Object.assign({}, USER, { hisPct: 465, sends: [78000], raids: 1, whole: true }, x)).rows[0].rAfter;
-    eq('a 78 000-jet nálet: 83,3 %, with or without your units (the halved drop said 91,0 %)', r78(units), r78({}), 1e-9);
-    eq('…83,3 %', r78(units), 100 - 4.5 * 10 * 78000 / 210000, 1e-9);
-    // (8.12 refit: bigger raids pay where his bonus is low, so the sizes are not 1,20× at all 15 any more; with your units they stay
-    // those of your form alone, within 0,05×, where the drop left at 4,5 on 392 000 makes them 1,78 / 1,86 / 1,78 …)
+    eq('a 78 000-jet nálet: 83,3 % on the army of 210 000 (78k of ~210k → 83 %, as read)…', r78({}), 100 - 4.5 * 10 * 78000 / 210000, 1e-9);
+    eq('…with your 392 000 units a smaller share: 91,0 % (the drop raised to 8,4 said 83,3 %)', r78(units), 100 - 4.5 * 10 * 78000 / 392000, 1e-9);
+    // (8.12 refit: bigger raids pay where his bonus is low. With your units the readiness is cheaper, so the sizes are those of the
+    // fourth round's "halved drop": 1,78 / 1,86 / 1,78 …, 1,20× from +500 %; the drop raised with the army kept them within 0,05× of
+    // your form alone, 1,97 / 1,82 / 1,72 / 1,63 / 1,53 / 1,43×, then 1,20× from +450 %)
     const sizes = [], alone = []; for (let h = 300; h <= 650; h += 25) { sizes.push(P.planBest(Object.assign({}, USER, { hisPct: h }, units)).plan); alone.push(P.planBest(Object.assign({}, USER, { hisPct: h })).plan); }
     const rat = q => q.start / q.first.unit;
-    ok('your form with your units, his +300 … +650 % by 25 (od 90 %, economic from raid 6): 1,97 / 1,82 / 1,72 / 1,63 / 1,53 / 1,43×, then 1,20× from +450 %, as without your units within 0,05× (the halved drop: 1,78 / 1,86 / 1,78 …)',
-        sizes.map(q => rat(q).toFixed(2)).join(' ') === '1.97 1.82 1.72 1.63 1.53 1.43 1.20 1.20 1.20 1.20 1.20 1.20 1.20 1.20 1.20' && sizes.every((q, k) => Math.abs(rat(q) - rat(alone[k])) <= 0.05 + 1e-9),
+    ok('your form with your units, his +300 … +650 % by 25 (od 90 %, economic from raid 6): 1,78 / 1,86 / 1,78 / 1,66 / 1,43 / 1,36 / 1,30 / 1,25×, then 1,20× from +500 %; alone 1,95 / 1,80 / 1,70 / 1,62 / 1,52 / 1,38×, then 1,20× from +450 %',
+        sizes.map(q => rat(q).toFixed(2)).join(' ') === '1.78 1.86 1.78 1.66 1.43 1.36 1.30 1.25 1.20 1.20 1.20 1.20 1.20 1.20 1.20'
+        && alone.map(q => rat(q).toFixed(2)).join(' ') === '1.95 1.80 1.70 1.62 1.52 1.38 1.20 1.20 1.20 1.20 1.20 1.20 1.20 1.20 1.20',
         sizes.map(q => rat(q).toFixed(2)).join(' ') + ' / ' + alone.map(q => rat(q).toFixed(2)).join(' '));
     const R = P.planCombined(UROUND), fam = k => R.families.find(f => f.key === k).plan;
-    ok('the user\'s round: the planner\'s 4 raids; týl + nálet nets −8 073, all three −26 188 (before the 8.12 refit 5 raids, −4 550 and −20 729; the halved drop: 7× nálet, +5 361 and +5 236)',
-        R.plan.same && R.plan.raids === 4 && Math.round(fam('TA').net) === -8073 && Math.round(fam('TNA').net) === -26188, `${planStr(R.plan)} ${Math.round(fam('TA').net)} ${Math.round(fam('TNA').net)}`);
-    // a player with fewer than the round form's default 80 000 jets: the default raised the army, now the drop too (the first raid as entered)
+    ok('the user\'s round: all three win, 14× nálet, 7× týl, 10× noční, net 9 465; týl + nálet 3 340, the nálet alone (the planner\'s 6 raids) 5 991 (the drop raised to 8,4: the planner\'s 4 raids, −8 073 and −26 188; before the 8.12 refit 5 raids, −4 550 and −20 729; the fourth round\'s 4,5 on 392 000 with the noční XP × 0,85: 7× nálet, +5 361 and +5 236)',
+        planStr(R.plan) === 'A14(cap) T7(min) N10(1.20)' && fam('TNA') === R.plan && Math.round(R.run.net) === 9465 && Math.round(fam('TA').net) === 3340
+        && R.nalet.plan.same && R.nalet.plan.raids === 6 && Math.round(R.nalet.plan.net) === 5991, `${planStr(R.plan)} ${Math.round(R.run.net)} ${Math.round(fam('TA').net)} ${Math.round(R.nalet.plan.net)}`);
+    // a player with fewer than the round form's default 80 000 jets: the default raises the army to 80 000, the drop as entered
     const small = Object.assign({}, GHOST, { army: 60000, myJ: 80000 }), sp = P.planRound(Object.assign({}, small, { sends: [20000], raids: 1, whole: true }));
-    eq('an army of 60 000 under the round form\'s 80 000 jets: a 20 000-jet raid drops as with 60 000', sp.rows[0].rAfter, 100 - 45 * 20000 / 60000, 1e-9);
-    ok('index.html: the drop hint says it belongs to the army field, the army hint that the drop is raised with your units', idx.includes('platí pro armádu v poli výše: když ji zadáte větší, zvyšte ho úměrně')
-        && idx.includes('počítám s jejich součtem a pokles úměrně zvednu'));
+    eq('an army of 60 000 under the round form\'s 80 000 jets: a 20 000-jet raid is a quarter of 80 000, 88,75 % (the drop raised with the army: 85 %)', sp.rows[0].rAfter, 100 - 45 * 20000 / 80000, 1e-9);
+    ok('index.html: the drop hint says it is the share of the whole army and how to measure it (92k of 170k → 81 %: 3,5), the army hint that a bigger army makes the same raid a smaller share, nothing raised',
+        idx.includes('připravenost, kterou uvidíte po útoku (po jeho 2 tazích), proti podílu poslaných z celé armády') && idx.includes('(100 − připravenost po útoku) ÷ (podíl poslaných × 10), např. 92k z 170k → 81 % dává 3,5')
+        && idx.includes('Připravenost klesá podle podílu poslaných z celé armády: z větší armády je stejný útok menší podíl.') && idx.includes('počítám s jejich součtem.')
+        && !idx.includes('pokles úměrně zvednu') && !idx.includes('zvyšte ho úměrně'));
 }
 
 section('fifth round: the recommended size holds on nearby inputs, and both planners agree');
@@ -1462,19 +1546,21 @@ section('fifth round: the round\'s words');
         && nns.includes('tento plán náletu dá ~64 076 XP za 26 tahů, zisk 7 123. Proč, vysvětluje kolo níže.'), nns);
     // under a winner without noční (týl + nálet; since the 8.12 refit a nálet alone), the best plan with noční: when its noční goes and
     // what it costs (the user's question)
-    ok('army 600 000: "Noční jde až po 14 náletech a 6 týlech (kombinace všech tří typů, zisk 2 015)…", and what that noční takes in readiness',
-        t6.includes('Noční jde až po 14 náletech a 6 týlech (kombinace všech tří typů, zisk 2 015): na jeho začátku potřebuje 424 800 mechů, po nich 257 000; máte 260 000. Jeden noční s 257 000 mechy (42 % armády) vám pak ubere 19 bodů připravenosti (z 100 na 81 %): dopřipravení 8 tahů.'),
+    // (9.12, the noční XP × 0,875: zisk 2 601; it was 2 015)
+    ok('army 600 000: "Noční jde až po 14 náletech a 6 týlech (kombinace všech tří typů, zisk 2 601)…", and what that noční takes in readiness',
+        t6.includes('Noční jde až po 14 náletech a 6 týlech (kombinace všech tří typů, zisk 2 601): na jeho začátku potřebuje 424 800 mechů, po nich 257 000; máte 260 000. Jeden noční s 257 000 mechy (42 % armády) vám pak ubere 19 bodů připravenosti (z 100 na 81 %): dopřipravení 8 tahů.'),
         (t6.match(/Noční jde až[^]*?tahů\./) || [''])[0]);
     // a family in a sentence
-    // (8.12 refit: at his +585 % no týl or noční plan pays any more, so the sentence is not there: his +600 %)
+    // (8.12 refit: at his +585 % no týl or noční plan paid any more, so the sentence was not there: his +600 %. 9.12: the army of
+    // your 392 000 units at the drop as entered raises the nálet alone's bar, all three net 1 013; it was 3 807)
     const ta = text(html(Object.assign({}, UROUND, { dotace: 'always', hisPct: 600 })));
-    ok('dotace every turn, his +600 %: "Nejlepší z nich je kombinace všech tří typů", not "je všechny tři"', ta.includes('Nejlepší z nich je kombinace všech tří typů (zisk 3 807).') && !ta.includes('je všechny tři'), (ta.match(/Nejlepší z nich[^.]*\./) || [''])[0]);
+    ok('dotace every turn, his +600 %: "Nejlepší z nich je kombinace všech tří typů", not "je všechny tři"', ta.includes('Nejlepší z nich je kombinace všech tří typů (zisk 1 013).') && !ta.includes('je všechny tři'), (ta.match(/Nejlepší z nich[^.]*\./) || [''])[0]);
     // after a týl split: the note on blocks at the length cap and the types before the noční
     const sp = Object.assign({}, REAL, { hisPct: 520, army: 600000, myT: 50000, myM: 100000, T: 22292, M: 83244, X: 295908, J: 9125, dotace: 'always', target: 95 });
     const Rs = P.planCombined(sp), ts = text(html(sp));
     // (sixth round: the split's nálety still add up to the search's 14, so the cap note stays, said so; the fifth dropped it)
-    ok('a split A14 → A4, týl, A10 (A3, týl, A11 before the 8.12 refit): "Nálet: před týlem a po něm je celkem 14 náletů", not "14 útoků za sebou" (the noční\'s 20 noted), and "po náletech a týlech", not "a týlech a náletech"',
-        planStr(Rs.plan) === 'A4(cap) T8(min) A10(cap) N20(sat)' && Rs.plan.split && Rs.plan.atMax.join() === 'A,N' && !ts.includes('Nálet: 14 útoků za sebou')
+    ok('a split A14 → A3, týl, A11 (A4, týl, A10 before the noční XP × 0,875 of 9.12; A3, týl, A11 before the 8.12 refit): "Nálet: před týlem a po něm je celkem 14 náletů", not "14 útoků za sebou" (the noční\'s 20 noted), and "po náletech a týlech", not "a týlech a náletech"',
+        planStr(Rs.plan) === 'A3(cap) T8(min) A11(cap) N20(sat)' && Rs.plan.split && Rs.plan.atMax.join() === 'A,N' && !ts.includes('Nálet: 14 útoků za sebou')
         && ts.includes('Nálet: před týlem a po něm je celkem 14 náletů, nejvíc, co zkouším; víc náletů by mohlo dát víc.')
         && ts.includes('Noční: 20 útoků za sebou') && ts.includes('(po náletech a týlech)') && !ts.includes('a týlech a náletech'), planStr(Rs.plan));
     // a nálet impossible in the round: the line above the planner does not say "kolo níže počítá s vašimi"
@@ -1485,9 +1571,10 @@ section('fifth round: the round\'s words');
     const tu = t6;
     ok('the method text: "a dalších … s druhým nastavením zásoby výroby", not "v přepočtech v poznámkách"', /Prošel jsem [\d  ]+ plánů \(a dalších [\d  ]+ s druhým nastavením zásoby výroby\) za/.test(tu) && !tu.includes('v přepočtech'), (tu.match(/Prošel jsem[^)]*\)/) || [''])[0]);
     // types mixed before a block: counted per type
-    ok('import with your units: "Noční jde až po 4 náletech a 1 týlu", and the týls before it played because only after the 5th raid the mechs suffice',
-        text(html(IMPU)).includes('Noční jde až po 4 náletech a 1 týlu: na jeho začátku potřebuje 176 200 mechů, po nich 144 700; máte 150 000.')
-        && text(html(IMPU)).includes('plán je hraje, protože teprve po 5. útoku stačí vašich 150 000 mechů na noční'), (text(html(IMPU)).match(/Útoky \d+\.–[^.]*\./) || [''])[0]);
+    // (9.12: the army of your 260 000 units at the drop as entered; it was "po 4 náletech a 1 týlu", 144 700, "po 5. útoku")
+    ok('import with your units: "Noční jde až po 6 náletech a 1 týlu", and the týls before it played because only after the 7th raid the mechs suffice',
+        text(html(IMPU)).includes('Noční jde až po 6 náletech a 1 týlu: na jeho začátku potřebuje 176 200 mechů, po nich 139 500; máte 150 000.')
+        && text(html(IMPU)).includes('plán je hraje, protože teprve po 7. útoku stačí vašich 150 000 mechů na noční'), (text(html(IMPU)).match(/Útoky \d+\.–[^.]*\./) || [''])[0]);
 }
 
 section('fifth round: the averaged re-ready goes to 0 at the target');
@@ -1581,18 +1668,20 @@ section('seventh round: the nálet planner\'s raids enter a round with týl or n
     // finding 3: the bar came from the planner's own numbers (1 525 XP per turn, by the round's laws 1 446) and with it the winner
     {
         const R = W.planCombined(RC.bar90), t = text(html(RC.bar90));
-        // (8.12 refit: 90 % of 1 517, the planner's own 1 569 left out; 7× nálet wins on fewer turns than noční + nálet. It was 90 % of
-        // 1 463 (the planner's own 1 525) and noční + nálet won, 8 568)
-        ok('laťka 90 %: the bar from the round\'s own plans, 90 % of 1 517 (not of the planner\'s own 1 569), and 7× nálet wins (7 586)',
-            Math.round(R.rate3) === 1517 && Math.round(R.lambda) === 1365 && planStr(R.plan) === 'A7(1.20)' && Math.round(R.run.net) === 7586 && t.includes('plánů s aspoň 3 útoky (1 517)') && !t.includes('1 569'),
+        // (9.12: the army of your 346 839 units at the drop as entered: 90 % of 1 525, the planner's own 1 545 left out; 8× nálet wins
+        // (8 084) by a hair over noční + nálet (8 049). 8.12 refit: 90 % of 1 517 (the planner's own 1 569), 7× nálet, 7 586. Before it
+        // 90 % of 1 463 (the planner's own 1 525) and noční + nálet won, 8 568)
+        ok('laťka 90 %: the bar from the round\'s own plans, 90 % of 1 525 (not of the planner\'s own 1 545), and 8× nálet wins (8 084)',
+            Math.round(R.rate3) === 1525 && Math.round(R.lambda) === 1373 && planStr(R.plan) === 'A8(1.20)' && Math.round(R.run.net) === 8084 && t.includes('plánů s aspoň 3 útoky (1 525)')
+            && Math.round(R.np.own.xp / R.np.own.turns) === 1545 && !t.includes('1 545'),
             `${Math.round(R.rate3)} ${Math.round(R.lambda)} ${planStr(R.plan)} ${Math.round(R.run.net)}`);
         const R8 = W.planCombined(RC.bar80);
         // (8.12 refit: it was 80 % of 1 531, not of the planner's own 1 557, and 11× nálet at 1,2× won)
         ok('laťka 80 %: 80 % of 1 622, the round\'s own (the planner\'s own: 1 628); týl + nálet wins (12× nálet at 1,2×, 1× týl)', Math.round(R8.rate3) === 1622 && Math.round(R8.lambda) === 1297
             && planStr(R8.plan) === 'A12(1.20) T1(all)', `${Math.round(R8.lambda)} ${planStr(R8.plan)}`);
         const R9 = W.planCombined(RC.bar95), t9 = text(html(RC.bar95));
-        ok('laťka 95 %: not "Nevyplatí se nic" (the planner\'s own rate made nothing pay): 3× týl, 6× nálet nets 567 at 192 (4× týl, 6× nálet, 529 at 187 before the 8.12 refit)', !t9.includes('Nevyplatí se nic') && Math.round(R9.lambda) === 192
-            && planStr(R9.plan) === 'T3(min) A6(cap)' && Math.round(R9.run.net) === 567, `${planStr(R9.plan)} ${Math.round(R9.run.net)} ${Math.round(R9.lambda)}`);
+        ok('laťka 95 %: not "Nevyplatí se nic" (the planner\'s own rate made nothing pay): 3× týl, 6× nálet nets 569 at 193 (567 at 192 before 9.12; 4× týl, 6× nálet, 529 at 187 before the 8.12 refit)', !t9.includes('Nevyplatí se nic') && Math.round(R9.lambda) === 193
+            && planStr(R9.plan) === 'T3(min) A6(cap)' && Math.round(R9.run.net) === 569, `${planStr(R9.plan)} ${Math.round(R9.run.net)} ${Math.round(R9.lambda)}`);
     }
     // finding 4: nets the tables did not show (26 685 for the best nálet alone where the row showed 26 615; 27 182 from before a týl split)
     for (const [label, o, nope] of [['his +685 %, laťka 70 %', RC.best, '26 685'], ['a týl split (5× nálet, 10× týl, 9× nálet)', RC.split, '27 182']]) {
@@ -1601,10 +1690,11 @@ section('seventh round: the nálet planner\'s raids enter a round with týl or n
     }
     // findings 5 and 8: the other bank setting's line for a nálet alone under both settings (the setting only moves production between
     // attack types), or for the same sends counted two ways
-    // (8.12 refit: at his +520 % with 12 500 jets týl + nálet wins now; with 11 000 a nálet alone)
+    // (8.12 refit: at his +520 % with 12 500 jets týl + nálet won; with 11 000 a nálet alone. 9.12, the noční XP × 0,875: there all
+    // three win now, 13× nálet, 6× týl, 10× noční; his +550 %, 12 500 jets, army 600 000 has a nálet alone)
     for (const [label, o] of [['his +610 %, 9 000 jets, army 600 000', Object.assign({}, UROUND, { hisPct: 610, J: 9000, army: 600000 })],
         ['his +610 %, 10 000 jets, army 600 000', Object.assign({}, UROUND, { hisPct: 610, J: 10000, army: 600000 })],
-        ['his +520 %, 11 000 jets, army 450 000', Object.assign({}, UROUND, { hisPct: 520, J: 11000, army: 450000 })]]) {
+        ['his +550 %, 12 500 jets, army 600 000', Object.assign({}, UROUND, { hisPct: 550, J: 12500, army: 600000 })]]) {
         const R = W.planCombined(o);
         ok(`${label}: a nálet alone wins, no "Kdyby výroba …" line`, R.plan.key === 'A' && !R.bankAlt && !text(html(o)).includes('Kdyby výroba'), `${planStr(R.plan)} ${R.bankAlt && planStr(R.bankAlt.plan)}`);
     }
@@ -1616,11 +1706,13 @@ section('seventh round: the nálet planner\'s raids enter a round with týl or n
     }
     // finding 7: "Nejvíc vynesou … Kombinace s týlem nebo nočním vynesou méně" above a týl + nálet row netting more
     {
-        // (8.12 refit: at his +520 % with 12 500 jets týl + nálet wins now; with 11 000 the planner's 5 raids win on fewer turns)
-        const o = Object.assign({}, UROUND, { hisPct: 520, J: 11000, army: 450000 }), t = text(html(o));
-        ok('his +520 %, 11 000 jets, army 450 000: "Vyhrávají samotné nálety …; Týl + nálet dá o 127 XP víc nad laťkou, ale za 23 tahů místo 17: do desetiny tahu stejně, vyhrává méně tahů"',
-            t.startsWith(' Vyhrávají samotné nálety – útoky plánu náletu výše: 5× nálet (minimum 1,2× jeho síly') && t.includes('Týl + nálet dá o 127 XP víc nad laťkou, ale za 23 tahů místo 17: do desetiny tahu stejně, vyhrává méně tahů (níže).')
-            && !t.includes('vynesou méně') && !t.includes('Nejvíc vynes') && t.includes('Z plánů s týlem či nočním je nejlepší týl + nálet (zisk 4 672).') && t.includes('Dá víc než vítěz, ale za víc tahů'), t.slice(0, 400));
+        // (8.12 refit: at his +520 % with 12 500 jets týl + nálet won; with 11 000 the planner's 5 raids won on fewer turns, týl +
+        // nálet o 127 XP víc in 23 turns instead of 17. 9.12, the noční XP × 0,875: there all three win; at his +550 %, 12 500 jets
+        // and an army of 600 000 the planner's 6 raids win on fewer turns)
+        const o = Object.assign({}, UROUND, { hisPct: 550, J: 12500, army: 600000 }), t = text(html(o));
+        ok('his +550 %, 12 500 jets, army 600 000: "Vyhrávají samotné nálety …; Týl + nálet dá o 60 XP víc nad laťkou, ale za 27 tahů místo 21: do desetiny tahu stejně, vyhrává méně tahů"',
+            t.startsWith(' Vyhrávají samotné nálety – útoky plánu náletu výše: 6× nálet (minimum 1,2× jeho síly') && t.includes('Týl + nálet dá o 60 XP víc nad laťkou, ale za 27 tahů místo 21: do desetiny tahu stejně, vyhrává méně tahů (níže).')
+            && !t.includes('vynesou méně') && !t.includes('Nejvíc vynes') && t.includes('Z plánů s týlem či nočním je nejlepší týl + nálet (zisk 6 688).') && t.includes('Dá víc než vítěz, ale za víc tahů'), t.slice(0, 400));
         // (8.12 refit: at his +610 % with 10 000 jets and an army of 450 000 the planner's raids win now; his +590 %, 9 000 jets, 600 000)
         const o2 = Object.assign({}, UROUND, { hisPct: 590, J: 9000, army: 600000 }), R2 = W.planCombined(o2), t2 = text(html(o2));
         ok('his +590 %, 9 000 jets, army 600 000: the nálet alone nets the most (6× nálet, 6 552 > týl + nálet 6 177), and why not the planner\'s 7 raids (5 974 by the round\'s laws)',
@@ -1646,9 +1738,10 @@ section('seventh round: the nálet planner\'s raids enter a round with týl or n
     ok('method text: only nálet, the round is the planner\'s plan; else its raids by the round\'s laws, and on what terms they are the nálet alone', tr.includes('Jde-li jen nálet (žádný plán s týlem ani nočním), je kolo přímo plán náletu výše: jeho útoky, jeho čísla, jeho laťka i jeho verdikt')
         && tr.includes('Jinak jsou útoky plánu náletu výše jedním z plánů kola, spočítané podle zákonů kola') && tr.includes('o druhu útoků rozhodují všechny plány kola, ne útoky plánu náletu')
         && !tr.includes('Vítěze ale vybírám dvakrát') && idx.includes('jde-li jen nálet, je kolo přímo plán náletu výše'));
-    // #152's noční turns: not "or the army was larger" (the drop rises with it), but a smaller drop per unit than the nálet's
-    ok('law text: #152\'s noční fit only with fewer mechs or a smaller drop per unit than the 78k → 83 % nálet, not "nebo byla armáda větší"',
-        tr.includes('Sedělo by to, jen kdyby šlo méně mechů, nebo kdyby noční ubíral na poslanou jednotku méně připravenosti než nálet (78k stíhaček → 83 %)') && !tr.includes('armáda větší'));
+    // #152's noční turns: the page's law text from before 9.12 (the drop then rose with the army, so "or the army was larger" was
+    // ruled out); since 9.12 the army does explain them (P1 above), and that text has not been updated yet
+    ok('law text (9.12): #152\'s noční explained by the army size, not "jen kdyby šlo méně mechů"',
+        tr.includes('s armádou ~330–360 tisíc jednotek') && !tr.includes('Sedělo by to, jen kdyby šlo méně mechů'));
     // around the user's round: the winner's type is the pick's over every plan, and the planner's raids shown never change it
     let n = 0; const bad = [];
     for (const [h, J, army] of [[560, 12500, 450000], [610, 8000, 450000], [610, 10000, 600000], [585, 10000, 600000], [610, 10000, 450000], [560, 12500, 600000], [520, 12500, 450000]]) {
@@ -1719,8 +1812,8 @@ section('sixth round: the round\'s words');
     const R = W.planCombined(o), t = text(html(o));
     ok('8× nálet, 1× týl, 6× nálet (10, 1, 4 before the 8.12 refit): "Nálet: před týlem a po něm je celkem 14 náletů, nejvíc, co zkouším"', planStr(R.plan) === 'A8(1.20) T1(all) A6(1.20)' && R.plan.split
         && t.includes('Nálet: před týlem a po něm je celkem 14 náletů, nejvíc, co zkouším; víc náletů by mohlo dát víc.'), planStr(R.plan));
-    // the army hint has an object (the recheck: "Když mají vaše stíhačky, mechové a tanky … víc")
-    ok('index.html: "Když je vašich stíhaček, mechů a tanků z kola níže dohromady víc, …"', idx.includes('Když je vašich stíhaček, mechů a tanků z kola níže dohromady víc, počítám s jejich součtem a pokles úměrně zvednu.')
+    // the army hint has a subject (the recheck: "Když mají vaše stíhačky, mechové a tanky … víc"; 9.12: the drop is no longer raised)
+    ok('index.html: "Když jsou stíhačky, mechové a tanky z kola níže dohromady víc, počítám s jejich součtem."', idx.includes('Když jsou stíhačky, mechové a tanky z kola níže dohromady víc, počítám s jejich součtem.')
         && !idx.includes('Když mají vaše stíhačky'));
 }
 
@@ -1752,28 +1845,30 @@ const npLine = t => (t.match(/(?:Útoky plánu náletu výše|Plán náletu vý�
 section('tenth round: the verdict says "Vyhrává" whenever a plan shown nets more than the winner');
 {
     // the recheck: "Nejvíc vynese: …" above "Vrchol je plochý: … Dá víc než vítěz, ale za víc tahů". (8.12 refit: at his +585 % with an
-    // army of 450 000 no plan of the band nets more than the winner any more; at +540 %, army 210 000, dotace every turn one does)
-    const o = Object.assign({}, UROUND, { J: 8000, hisPct: 540, army: 210000, dotace: 'always' }), R = W.planCombined(o), t = text(html(o));
-    ok('your round at his +540 %, his 8 000 jets, army 210 000, dotace every turn: "Vyhrává: 9× nálet …", and the plan of the band netting more by what differs, "Stejné pořadí, jen 12× noční místo 11×"',
-        R.band.over === 1 && t.startsWith(' Vyhrává: 9× nálet') && !t.includes('Nejvíc vynes')
-        && t.includes('Stejné pořadí, jen 12× noční místo 11×, dá o 83 XP víc nad laťkou, ale za 194 tahů místo 184: do desetiny tahu stejně, vyhrává méně tahů.')
+    // army of 450 000 no plan of the band netted more than the winner any more; at +540 %, 8 000 jets, army 210 000, dotace every turn
+    // one did. 9.12: there none does; at his +530 %, 7 000 jets, army 210 000, dotace from 90 % one does)
+    const o = Object.assign({}, UROUND, { J: 7000, hisPct: 530, army: 210000 }), R = W.planCombined(o), t = text(html(o));
+    ok('your round at his +530 %, his 7 000 jets, army 210 000: "Vyhrává: 11× nálet …", and the plan of the band netting more by what differs, "Stejné pořadí, jen 12× noční místo 11×"',
+        R.band.over === 1 && t.startsWith(' Vyhrává: 11× nálet') && !t.includes('Nejvíc vynes')
+        && t.includes('Stejné pořadí, jen 12× noční místo 11×, dá o 71 XP víc nad laťkou, ale za 186 tahů místo 177: do desetiny tahu stejně, vyhrává méně tahů.')
         && t.includes('Dá víc než vítěz, ale za víc tahů'), t.slice(0, 400));
-    // (8.12 refit: the grid his +520 / 560 / 585 %, 8 000 / 10 000 / 12 500 jets had 3 such inputs, now none; this one has 5)
+    // (8.12 refit: the grid his +520 / 560 / 585 %, 8 000 / 10 000 / 12 500 jets had 3 such inputs, then none; this one had 5, since
+    // 9.12 4)
     let n = 0; const bad = [];
     for (const h of [500, 520, 540, 560]) for (const J of [7000, 8000, 10000]) for (const army of [210000, 450000, 600000]) {
         const o2 = Object.assign({}, UROUND, { hisPct: h, J, army }), R2 = W.planCombined(o2), t2 = text(html(o2));
         if (R2.band && R2.band.over > 0) { n++; if (/^ Nejvíc vynes/.test(t2) || (R2.band.overO > 0 && t2.includes('vynesou méně'))) bad.push(`${h}/${J}/${army}`); }
     }
-    ok(`…${n} of 36 inputs around your round (his +500 … +560 %, 7 000-10 000 jets) have a plan of the band netting more than the winner: none says "Nejvíc vynes" or, with týl or noční among them, "vynesou méně"`, n === 5 && !bad.length, bad.join(' '));
+    ok(`…${n} of 36 inputs around your round (his +500 … +560 %, 7 000-10 000 jets) have a plan of the band netting more than the winner: none says "Nejvíc vynes" or, with týl or noční among them, "vynesou méně"`, n === 4 && !bad.length, bad.join(' '));
 }
 
 section('tenth round: why the nálet row is not the planner\'s raids');
 {
     // nothing pays (laťka 100 %) and the planner's raids net 5,8 turns' worth below the nálet row: rule (a), not "nothing pays"
     const R = W.planCombined(RX.none), t = text(html(RX.none));
-    // (8.12 refit: 7,8 turns' worth, 12 945 XP; it was 5,8, 9 648)
-    ok('nothing pays, the planner\'s raids 7,8 turns\' worth below: "o 12 945 XP (7,8 tahu při laťce) víc", not "laťku kola nedají ani ony"', R.np.reason === 'tol'
-        && npLine(t).includes('Samotné nálety tu proto jsou 1× nálet (jeho strop): ~4 737 XP za 7 tahů, zisk −6 943, o 12 945 XP (7,8 tahu při laťce) víc.') && !t.includes('laťku kola nedají ani ony'), npLine(t));
+    // (9.12, the noční XP × 0,875 raises the bar: 8,0 turns' worth, 13 669 XP; 8.12 refit: 7,8, 12 945; before it 5,8, 9 648)
+    ok('nothing pays, the planner\'s raids 8,0 turns\' worth below: "o 13 669 XP (8,0 tahu při laťce) víc", not "laťku kola nedají ani ony"', R.np.reason === 'tol'
+        && npLine(t).includes('Samotné nálety tu proto jsou 1× nálet (jeho strop): ~4 737 XP za 7 tahů, zisk −7 281, o 13 669 XP (8,0 tahu při laťce) víc.') && !t.includes('laťku kola nedají ani ony'), npLine(t));
     // the row: the fewest turns within a tenth of a turn's worth of the best nálet alone, so it may net under 1,5 turns' worth
     // above the planner's raids (the recheck: "o 1 662 XP (1,4 tahu při laťce) víc"); the rule measures from the best
     const q = R.np.same, lam = R.lambda;
@@ -1787,9 +1882,10 @@ section('tenth round: why the nálet row is not the planner\'s raids');
         && !npLine(t8).includes('vybírá ve zlomcích tahu'), npLine(t8));
     // a turn limit: "jeho prvních 7 útoků dá" (it said "dají"), and the difference of the nets shown (6 106; it said 6 105)
     const t2 = text(html(RX.br271));
-    // (8.12 refit: −4 876 − (−9 296) = 4 420; it was −6 463 − (−12 569) = 6 106)
-    ok('"nedoplňovat", 57 turns: "jeho prvních 7 útoků dá podle nich", "o 4 420 XP" = −4 876 − (−9 296)', npLine(t2).includes('jeho prvních 7 útoků dá podle nich ~120 515 XP za 55 tahů, zisk −9 296.')
-        && npLine(t2).includes('zisk −4 876, o 4 420 XP (1,9 tahu při laťce) víc.'), npLine(t2));
+    // (9.12, the army of your 535 705 units at the drop as entered: −5 570 − (−11 705) = 6 135; 8.12 refit: −4 876 − (−9 296) = 4 420;
+    // before it −6 463 − (−12 569) = 6 106)
+    ok('"nedoplňovat", 57 turns: "jeho prvních 7 útoků dá podle nich", "o 6 135 XP" = −5 570 − (−11 705)', npLine(t2).includes('jeho prvních 7 útoků dá podle nich ~114 635 XP za 52 tahů, zisk −11 705.')
+        && npLine(t2).includes('zisk −5 570, o 6 135 XP (2,5 tahu při laťce) víc.'), npLine(t2));
 }
 
 section('tenth round: the line above the nálet planner');
@@ -1799,19 +1895,22 @@ section('tenth round: the line above the nálet planner');
     const R = W.planCombined(RX.myj0), n = text(W.planNote(R)), t = text(html(RX.myj0));
     ok('44 284 jets, the planner sends 63 300: "samotné nálety s nimi nejdou, kolo níže hraje nálety až po jiných útocích", and the round it recommends',
         n === 'Máte 44 284 stíhaček (pole „Vaše stíhačky“ v kole níže); tento plán jich posílá až 63 300: samotné nálety s nimi nejdou, kolo níže hraje nálety až po jiných útocích. '
-        + 'Kolo níže doporučuje 8× týl (minimum), pak 12× nálet (všechny stíhačky, nejvýš jeho strop), pak 3× noční (strop jeho ztrát), ~63 572 XP za 62 tahů, zisk 5 822 (laťka kola 931 XP za tah, z nejlepšího plánu jakéhokoli typu).', n);
+        // (9.12, the noční XP × 0,875: 5× noční, ~76 555 XP in 75 turns, net 6 015 at 941; it was 3×, ~63 572 in 62, 5 822 at 931)
+        + 'Kolo níže doporučuje 8× týl (minimum), pak 12× nálet (všechny stíhačky, nejvýš jeho strop), pak 5× noční (strop jeho ztrát), ~76 555 XP za 75 tahů, zisk 6 015 (laťka kola 941 XP za tah, z nejlepšího plánu jakéhokoli typu).', n);
     ok('…the round: "samotné nálety s nimi nejdou, nálety jdou až po jiných útocích" (it said "počítám s vašimi stíhačkami"), and when the nálet goes',
         t.includes('Plánovač náletu výše posílá až 63 300 stíhaček, máte 44 284: samotné nálety s nimi nejdou, nálety jdou až po jiných útocích.')
         && t.includes('Nálet jde až po 7 týlech: na jeho začátku potřebuje 63 300 stíhaček, po nich 43 700; máte 44 284. Plán ho hraje až po 8. útoku, kdy stačí 43 100.'), t.slice(0, 600));
     // the nálet alone with your jets, a týl and noční winner that pays: it said only "kolo níže počítá s vašimi"
     const nt = text(W.planNote(W.planCombined(ROUNDT)));
-    ok('the ROUND-based timing input: "samotné nálety kolo níže počítá s vašimi. Celé kolo níže vynese víc … zisk 23 005; samotné nálety s vašimi stíhačkami zisk 6 548."',
-        nt.startsWith('Máte 80 000 stíhaček (pole „Vaše stíhačky“ v kole níže); tento plán jich posílá až 109 100: samotné nálety kolo níže počítá s vašimi. Celé kolo níže vynese víc nad laťkou kola (1 173 XP za tah')
-        && nt.endsWith('~169 650 XP za 125 tahů, zisk 23 005; samotné nálety s vašimi stíhačkami zisk 6 548.'), nt);
+    // (9.12, the noční XP × 0,875: ~174 223 XP, net 23 265 at 1 208 and 4 791; it was ~169 650, 23 005 at 1 173 and 6 548)
+    ok('the ROUND-based timing input: "samotné nálety kolo níže počítá s vašimi. Celé kolo níže vynese víc … zisk 23 265; samotné nálety s vašimi stíhačkami zisk 4 791."',
+        nt.startsWith('Máte 80 000 stíhaček (pole „Vaše stíhačky“ v kole níže); tento plán jich posílá až 109 100: samotné nálety kolo níže počítá s vašimi. Celé kolo níže vynese víc nad laťkou kola (1 208 XP za tah')
+        && nt.endsWith('~174 223 XP za 125 tahů, zisk 23 265; samotné nálety s vašimi stíhačkami zisk 4 791.'), nt);
     // a turn limit: its first raids, not "tento plán náletu" (8.12 refit: at 44 turns the planner's 7 raids fit and win; at 30 turns
     // its first 4 do, the planner above says 7 raids)
     const n9 = text(W.planNote(W.planCombined(Object.assign({}, RX.br69, { maxTurns: 30 }))));
-    ok('30 turns: "první 4 útoky tohoto plánu náletu (do 30 tahů) dají ~60 326 XP za 25 tahů", not "tento plán náletu dá"', n9.includes('; první 4 útoky tohoto plánu náletu (do 30 tahů) dají ~60 326 XP za 25 tahů, zisk 23 807.')
+    // (9.12: your 211 413 units raise the army of 210 000 at the drop as entered: ~59 812 XP, net 23 293; it was ~60 326, 23 807)
+    ok('30 turns: "první 4 útoky tohoto plánu náletu (do 30 tahů) dají ~59 812 XP za 25 tahů", not "tento plán náletu dá"', n9.includes('; první 4 útoky tohoto plánu náletu (do 30 tahů) dají ~59 812 XP za 25 tahů, zisk 23 293.')
         && !n9.includes('tento plán náletu dá'), n9);
     // differences of the nets shown: 15 075 − 14 846 = 229 (it said 228). (8.12 refit: the laťka-80 % input has no such line any more;
     // here the nets are 17 483,35 and 17 254,70, whose difference rounds to 229, while 17 483 − 17 255 = 228)
@@ -1853,13 +1952,18 @@ section('tenth round: the same raids by the two counts, and the nálet planner\'
 section('tenth round: the README quotes the numbers the page shows');
 {
     // the user's round: the README quoted the planner's own 33 168 XP (net 4 743) and 28 249 where the page shows the same
-    // raids by the round's laws, 33 120 (net 4 695) and 28 211. (8.12 refit: 26 759 XP in 17 turns, by both counts, both dotace)
+    // raids by the round's laws, 33 120 (net 4 695) and 28 211. (8.12 refit: 26 759 XP in 17 turns, by both counts, both dotace.
+    // 9.12: all three types win; the README quotes the round, the same blocks with dotace every turn, and the nálet alone, the
+    // planner's raids by the round's laws next to its own count)
     const readme = fs.readFileSync(path.join(__dirname, '..', 'analyza', 'README.md'), 'utf8').replace(/\s+/g, ' ');
     const sp = v => Math.round(v).toLocaleString('cs-CZ').replace(/\s/g, ' ');
-    const R = W.planCombined(UROUND), Ra = W.planCombined(Object.assign({}, UROUND, { dotace: 'always' })), own = Ra.np.ownAt(Ra.np.same.n);
-    ok(`README, the user's round: "${sp(R.run.xp)} XP in ${R.run.turns} turns (… net ${sp(R.run.net)} …)" and "${sp(Ra.run.xp)} XP in ${Ra.run.turns} turns, the planner ${sp(own.xp)}", as the page shows (it quoted 33 168 / 4 743 / 28 249)`,
-        R.plan.same && readme.includes(`by the round's laws ${sp(R.run.xp)} XP in ${R.run.turns} turns (${sp(R.run.rate)} per turn, net ${sp(R.run.net)} at the bar ${sp(R.lambda)}`)
-        && readme.includes(`${sp(Ra.run.xp)} XP in ${Ra.run.turns} turns, the planner ${sp(own.xp)}`) && !readme.includes('net 4 743'), `${sp(R.run.xp)} ${sp(R.run.net)} ${sp(Ra.run.xp)} ${sp(own.xp)}`);
+    const R = W.planCombined(UROUND), Ra = W.planCombined(Object.assign({}, UROUND, { dotace: 'always' })), q = R.np.same, own = R.np.ownAt(q.n);
+    ok(`README, the user's round: "the round ${sp(R.run.xp)} XP in ${R.run.turns} turns (… net ${sp(R.run.net)} …)", dotace every turn "${sp(Ra.run.xp)} XP in ${Ra.run.turns} turns", the planner's raids "${sp(q.xp)} XP in ${q.turns} turns (the planner ${sp(own.xp)})", as the page shows (it quoted 26 759 / 4 279 before 9.12; 33 168 / 4 743 / 28 249 before that)`,
+        !R.plan.same && R.nalet.plan.same && planStr(Ra.plan) === planStr(R.plan)
+        && readme.includes(`the round ${sp(R.run.xp)} XP in ${R.run.turns} turns (${sp(R.run.rate)} per turn, net ${sp(R.run.net)} at the bar ${sp(R.lambda)})`)
+        && readme.includes(`dotace every turn the same blocks, ${sp(Ra.run.xp)} XP in ${Ra.run.turns} turns (net ${sp(Ra.run.net)})`)
+        && readme.includes(`the planner's ${q.n} raids by the round's laws, ${sp(q.xp)} XP in ${q.turns} turns (the planner ${sp(own.xp)}), net ${sp(R.nalet.plan.net)}`)
+        && !readme.includes('net 4 743'), `${sp(R.run.xp)} ${sp(R.run.net)} ${sp(Ra.run.xp)} ${sp(q.xp)} ${sp(own.xp)}`);
 }
 
 section('tenth round: blocks labelled by what they send');
@@ -1887,8 +1991,10 @@ section('ninth round: the page waits at most ~1,5 s on any input');
     const BIG = Object.assign({}, GHOST, { J: 28252, hisPct: 110, yourPct: 58, army: 600000, cutoff: 60,
         T: 24212, M: 218802, X: 80609, myJ: 280603, myM: 1027978, myT: 552419, bankAcross: false });
     const [R, t] = timed(() => P.planCombined(BIG));
+    // (9.12: those 1,86 million units raise the army of 600 000 at the drop as entered, 1 190 502 plans; with the drop raised with the
+    // army 1 221 330)
     ok(`large stocks (1 027 978 mechs, 552 419 tanks, 280 603 jets): ≤ 1 500 ms, measured again once if over (typically 550-700): ${t.toFixed(0)} ms, ${R.count} plans + ${R.countExtra}${R.bankSkip ? ' (second search skipped)' : ''}`,
-        t <= LIMIT_MS && R.count > 1.2e6 && (R.countExtra > 1.2e6 || !!R.bankSkip) && R.plan.blocks.length === 3, planStr(R.plan));
+        t <= LIMIT_MS && R.count > 1.15e6 && (R.countExtra > 1.15e6 || !!R.bankSkip) && R.plan.blocks.length === 3, planStr(R.plan));
     // the tests' page sandbox is a vm context, where every global was looked up through node's interceptor: 6-7 s a render
     const [Rv, tv] = timed(() => W.planCombined(BIG));
     ok(`…in the tests' page sandbox too (6-7 s before): ≤ 1 500 ms, ${tv.toFixed(0)} ms`, tv <= LIMIT_MS && Rv.count === R.count && planStr(Rv.plan) === planStr(R.plan));
