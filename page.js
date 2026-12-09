@@ -223,6 +223,33 @@
      * while a share of the ~360 000 units you had then fits.) */
     const dropFor = drop => drop;
 
+    /* Your readiness after an attack (the user, 9.12): the attack drops it at
+     * once by drop × 10 × the share of the army sent (at least to 40 %), and
+     * the attack's own 2 turns already bring it back by band, passively
+     * ("81 % after nálety" was 75 % + 3 + 3; 80 % seen after ~52 % of the
+     * army = 74 % + 3 + 3, so the drop is ~5 per 10 % of the army). Until
+     * 9.12 the drop was fitted on the value seen after those 2 turns (3,9–4,5)
+     * with no regain in them. readyDrop: right after the attack; readyAfter:
+     * what you see after its 2 turns, which the re-ready starts from. smooth
+     * (the planner's fractional count): non-decreasing in the value it starts
+     * from, as a band edge can otherwise let a bigger raid end up to a point
+     * higher (79,9 → 82,9 → 84,9 against 80 → 82 → 84). */
+    const ATTACK_TURNS = 2;
+    const readyDrop = (r, drop, share) => Math.max(M.READY_FLOOR, r - drop * share * 10);
+    const regainRaw = x => { for (let t = 0; t < ATTACK_TURNS; t++) x = Math.min(100, x + readyGain(x)); return x; };
+    let regainTab = null;
+    function readyAfter(x, smooth) {
+        if (!smooth) return regainRaw(x);
+        if (!regainTab) {   // x on a 0,02 grid from 0 to 100, each the least of it and of every point above
+            const n = Math.round(100 / READY_GRID), ys = new Float64Array(n + 1);
+            for (let i = n; i >= 0; i--) { const y = regainRaw(i * READY_GRID); ys[i] = i < n && ys[i + 1] < y ? ys[i + 1] : y; }
+            regainTab = ys;
+        }
+        if (x >= 100) return 100;
+        const f = Math.max(0, x) / READY_GRID, i = Math.floor(f), w = f - i;
+        return regainTab[i] + w * (regainTab[i + 1] - regainTab[i]);
+    }
+
     /* A whole round. Returns null when his jets or either bonus is missing.
      * o (strings from the form are fine):
      *   J B Z land S pd hisPct w hisRank        the target (spy report)
@@ -261,7 +288,7 @@
         const yoursAt = (i, pa, pd) => base * (i >= econFrom ? 1 : generalMul(gens, o.genLevel, pa, pd));
 
         const prod = pos(o.prod, 1150), army0 = armyPool(o);
-        const dropIn = pos(o.drop, 4.5), drop = dropFor(dropIn, pos(o.army, 0), army0);
+        const dropIn = pos(o.drop, 5), drop = dropFor(dropIn, pos(o.army, 0), army0);
         const dotace = ['always', 'never'].includes(o.dotace) ? o.dotace : 'from90';
         const target = pos(o.target, 98), r0 = pos(o.r0, 100);
         // his readiness (rH0, as the round planner): his strength × rH, your loss × rH^0.9; 1 = as before
@@ -299,12 +326,13 @@
             const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz, A = M.PR_JET * la;
             const xp = xpRaid({ D, A, pa, pd, war, mozek: o.mozek, line: o.line, rankPen });
             const share = army > 0 ? send / army : null;
-            const rAfter = share !== null ? Math.max(M.READY_FLOOR, r - drop * share * 10) : null;
+            const rDrop = share !== null ? readyDrop(r, drop, share) : null;
+            const rAfter = rDrop === null ? null : readyAfter(rDrop, !whole);
             const rr = rAfter === null ? null : (whole ? reReady : reReadyFrac)(rAfter, target, dotace);
             const readyTurns = rr ? rr.turns : 5;
             const row = {
                 i, J, B, Z, S, H: n.H, Y: n.Y, unit: n.unit, min: n.min, cap: n.cap, send,
-                strength: send / n.unit, econ: i >= econFrom, lj, lb, lz, la, xp, share, rBefore: r, rAfter,
+                strength: send / n.unit, econ: i >= econFrom, lj, lb, lz, la, xp, share, rBefore: r, rDrop, rAfter,
                 readyTurns, atCap: send >= n.cap * 0.999, bank,
             };
             // his side after the raid
@@ -316,15 +344,21 @@
             const nx = need(i + 1);
             const needNext = sends ? (sends[i] || 0) : (refill ? want(nx) : nx.min);
             const fillTurns = Math.max(0, whole ? Math.ceil((needNext - after) / prod - 1e-9) : (needNext - after) / prod);
-            const T = Math.max(2 + readyTurns, fillTurns);   // turns played until the next raid
             // What the raid costs: the attack and the re-ready, or the turns that
             // make the jets you lost, whichever is longer. Jets made beyond the
             // losses (a long re-ready, the part of a whole turn) count for the
-            // next raid's losses. Played turns can be fewer (sending what is
-            // left) - the missing jets are made later.
+            // next raid's losses.
             const lossTurns = Math.max(0, (la - bank) / prod);
             const lossT = whole ? Math.ceil(lossTurns - 1e-9) : lossTurns;
             const cost = Math.max(2 + readyTurns, lossT);
+            // Turns played until the next raid. "Doplnit": the cost, or longer while
+            // the jets for the next send are not there yet - the losses rebuilt
+            // before it, as the round planner plays (until 9.12 only the re-ready
+            // and the jets for the next send; with the attack's 2 turns re-readying,
+            // that played fewer turns than the round planner, and their prestiž and
+            // readiness parted). "Nedoplňovat": only the re-ready (and the jets for
+            // the next minimum), sending what is left; the losses are made later.
+            const T = refill ? Math.max(cost, fillTurns) : Math.max(2 + readyTurns, fillTurns);
             bank = Math.max(0, bank + prod * cost - la);
             stock = after + prod * T;
             if (army) army = army - la + prod * T;
@@ -545,7 +579,7 @@
             genLevel: o.genLevel, econFrom: pos(o.econFrom, Infinity),
             war: pos(o.war, 1), mozek: !!o.mozek, line: !!o.line, rankPen: rankPenalty(o.yourRank, o.hisRank),
             prod: pos(o.prod, 1150), prodM: pos(o.prodM, K.PROD_M), prodT: pos(o.prodT, K.PROD_T),
-            army: null, armyIn: pos(o.army, null), drop: pos(o.drop, 4.5),
+            army: null, armyIn: pos(o.army, null), drop: pos(o.drop, 5),
             dotace: ['always', 'never'].includes(o.dotace) ? o.dotace : 'from90', target: pos(o.target, 98),
             // the turn limit in whole turns, as the round is played (at least 1: 0.5 is not "0 turns")
             margin: pos(o.margin, 1.2), cutoff: pos(o.cutoff, 80) / 100, maxTurns: Math.max(1, Math.floor(pos(o.maxTurns, Infinity))),
@@ -634,7 +668,7 @@
         const row = bare ? bareRow('T', send, lost, xp, A) : {
             type: 'T', k, send, rho, ok, unit, min, his: s.T, rH: s.rH, H, H100, Y, kappa,
             kt, drop, lost, D, A, xp,
-            i: 0, block: 0, rBefore: 0, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
+            i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
             byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.T -= kt; s.rH -= drop; if (s.pd) s.pd -= D;
@@ -674,7 +708,7 @@
         const row = bare ? bareRow('N', send, lost, xp, A) : {
             type: 'N', send, rho: unit > 0 ? send / unit : Infinity, ok: true, unit, min, u, sat, his: s.M, rH: s.rH,
             H, H100, Y, k, kx, kt, kf, kz, km, lost, D, A, xp,
-            i: 0, block: 0, rBefore: 0, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
+            i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
             byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.X -= kx; s.T -= kt; s.J -= kf; s.Z -= kz; s.M -= km; if (s.pd) s.pd -= D;
@@ -706,7 +740,7 @@
         const row = bare ? bareRow('A', send, lost, xp, A) : {
             type: 'A', k: s.kA + 1, send, rho: send / unit, ok: true, unit, min, cap, his: s.J, hisB: s.B, rH: s.rH,
             H, H100, Y, lj, lb, lz, lost, D, A, xp, atCap: send >= cap * 0.999, econ: econAt(c, s, 'A'),
-            i: 0, block: 0, rBefore: 0, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
+            i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
             byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.J -= lj; s.B -= lb; s.Z -= lz; if (s.S > M.SPOK_FLOOR) s.S -= M.SPOK * (s.S - M.SPOK_FLOOR);
@@ -728,10 +762,11 @@
         const t = row.type;
         const prodU = t === 'A' ? c.prod : t === 'T' ? c.prodT : c.prodM;
         const army = s.army > 0 ? s.army : 0;
-        let readyTurns = 5, share = null, rAfter = null, r = s.r;
+        let readyTurns = 5, share = null, rDrop = null, rAfter = null, r = s.r;
         if (army) {
             share = row.send / army;
-            rAfter = Math.max(M.READY_FLOOR, s.r - c.drop * share * 10);
+            rDrop = readyDrop(s.r, c.drop, share);
+            rAfter = readyAfter(rDrop, !whole);
             const rr = whole ? reReady(rAfter, c.target, c.dotace) : reReadyFrac(rAfter, c.target, c.dotace);
             readyTurns = rr.turns; r = rr.r;
         }
@@ -752,7 +787,7 @@
         s.xp += row.xp || 0; s.turns += cost; s.raids++;
         if (row === BARE) return row;
         row.rBefore = rBefore; row.army = army;
-        row.i = s.raids; row.share = share; row.rAfter = rAfter; row.readyTurns = readyTurns;
+        row.i = s.raids; row.share = share; row.rDrop = rDrop; row.rAfter = rAfter; row.readyTurns = readyTurns;
         row.lossTurns = lossTurns; row.cost = cost; row.byLoss = lossT > 2 + readyTurns; row.bank = bank;
         row.xpPerTurn = row.xp !== null ? row.xp / cost : null; row.cumXp = s.xp; row.cumT = s.turns;
         return row;
@@ -968,7 +1003,7 @@
             const rr = rows.slice(0, k).map(r => ({
                 type: 'A', k: r.i, i: r.i, block: 0, send: r.send, rho: r.strength, ok: true, unit: r.unit, min: r.min, cap: r.cap,
                 his: r.J, hisB: r.B, rH: s0.rH, H: r.H, Y: r.Y, lj: r.lj, lb: r.lb, lz: r.lz, lost: r.la, D: null, A: null,
-                xp: r.xp, atCap: r.atCap, econ: r.econ, rBefore: r.rBefore, rAfter: r.rAfter, share: r.share,
+                xp: r.xp, atCap: r.atCap, econ: r.econ, rBefore: r.rBefore, rDrop: r.rDrop, rAfter: r.rAfter, share: r.share,
                 army: r.share > 0 ? r.send / r.share : 0, readyTurns: r.readyTurns, lossTurns: r.la / c.prod, cost: r.cost,
                 byLoss: r.byLoss, bank: r.bank / c.prod, xpPerTurn: r.xpPerTurn, cumXp: r.cumXp, cumT: r.cumT,
             }));
@@ -1769,7 +1804,7 @@
                       + `<strong>${cz(s.cumRate)} XP za tah</strong>`
                       + (!nx ? '.' : above ? `; další útok by v celých tazích dal ~${cz(nx.xpPerTurn)} XP za tah, víc než laťka (${bar}); ${byAvg} a v něm by dal méně.`
                           : `; další útok by dal méně než laťku (${bar}).`));
-            const head = ['Útok', 'Jeho stíhačky / bunkry', 'Jeho bonus', 'Pošlete', 'Podíl armády → připravenost',
+            const head = ['Útok', 'Jeho stíhačky / bunkry', 'Jeho bonus', 'Pošlete', 'Podíl armády → připravenost (hned → po 2 tazích útoku)',
                 'Zničíte stíhaček', 'Ztratíte stíhaček', 'XP', 'XP na ztracenou stíhačku', 'Tahy',
                 'XP za tah', 'Celkem XP', 'Celkem tahů', 'Průměr XP za tah'];
             const body = rows.map((r, k) => {
@@ -1778,7 +1813,7 @@
                 const sendNote = [r.econ ? 'bez útočného generála' : '',
                     low && r.min > r.cap ? 'minimum (jeho strop je níž)' : r.atCap ? 'jeho strop' : low ? 'minimum' : ''].filter(Boolean).join(', ');
                 const ready = r.share !== null
-                    ? `${cz(r.share * 100)} % → ${cz(r.rAfter)} %` : '–';
+                    ? `${cz(r.share * 100)} % → ${cz(r.rDrop)} → ${cz(r.rAfter)} %` : '–';
                 const turns = `${cz(r.cost)} <span class="nalet-sub">(${r.byLoss ? 'náhrada ztrát; ' : ''}2 + ${cz(r.readyTurns)})</span>`;
                 return `<tr class="${late ? 'nalet-late' : ''}${r.econ ? ' nalet-econ' : ''}">`
                     + `<td>${r.i}.</td>`
@@ -2322,10 +2357,10 @@
         const out = [], tag = items ? '' : `${FAM_SENT[n.key]}, zisk ${czm(n.net)}`;
         const late = items ? items.find(x => x.kind === 'late' && x.type === 'N' && x.k !== null) : n.late && n.late.k !== null ? n.late : null;
         if (late && !items) out.push(...explainText(res, [Object.assign({}, late, { tag })], null, null));
-        const r = n.row, d = r.rAfter === null ? 0 : r.rBefore - r.rAfter;
+        const r = n.row, d = r.rDrop === null ? 0 : r.rBefore - r.rDrop;
         if (d >= 0.5) {
             out.push(`${late || !tag ? 'Jeden noční' : `Noční (${tag})`} s ${cz(r100(r.send))} ${INSTR_CZ.N} (${cz(100 * r.share)} % armády) `
-                + `vám ${late ? 'pak ' : ''}ubere ${cz(d)} ${plural(d, FORMS.bod)} připravenosti (z ${cz(r.rBefore)} na ${cz(r.rAfter)} %): `
+                + `vám ${late ? 'pak ' : ''}ubere ${cz(d)} ${plural(d, FORMS.bod)} připravenosti (z ${cz(r.rBefore)} na ${cz(r.rDrop)} %, po 2 tazích útoku ${cz(r.rAfter)} %): `
                 + `dopřipravení ${cz(r.readyTurns)} ${tahu(r.readyTurns)}.`);
         }
         return out;
@@ -2598,7 +2633,7 @@
             const body = run.rows.map((r, k) => {
                 // rebuild turns after what earlier turns made beyond their own losses (the bank)
                 const rebuild = Math.max(0, r.lossTurns - r.bank);
-                const ready = (r.rAfter !== null ? `vaše připravenost po útoku: ${cz(r.rAfter, 1)} %; ` : '')
+                const ready = (r.rAfter !== null ? `vaše připravenost hned po útoku ${cz(r.rDrop, 1)} %, po jeho 2 tazích ${cz(r.rAfter, 1)} %; ` : '')
                     + `ztráty = ${cz(r.lossTurns, 1)} tahu výroby, z toho ${cz(Math.min(r.bank, r.lossTurns), 1)} z dřívější výroby → náhrada ztrát ${cz(rebuild, 1)}`;
                 return `<tr class="${k && r.block !== run.rows[k - 1].block ? 'round-block' : ''}">`
                     + `<td>${r.i}.</td><td>${TYPE_CZ[r.type]}</td>`
@@ -2632,15 +2667,15 @@
                 items.push(`<strong>Noční:</strong> jeho mechové = jeho ztráta mechů ÷ 0,04 (předpověď: ztratí ${cz(fn.km)} z ${cz(fn.his)}); `
                     + `jeho ztráta vojáků ≈ ${cz(fn.kx)}; vaše ztráta mechů ÷ poslaní mechové ≈ ${cz(100 * fn.lost / fn.send, 1)} % `
                     + `(předpověď ${cz(fn.lost)} z ${cz(fn.send)}). Ztráta a vojáci jsou odhad z #152 – tady se to zpřesní nejvíc. `
-                    + 'Zapište, kolik mechů jste poslali a jakou připravenost jste měli před ním a hned po něm: kolik připravenosti noční ubere, '
+                    + 'Zapište, kolik mechů jste poslali a jakou připravenost jste měli před ním a po něm (po jeho 2 tazích; útok ji srazí hned a ty 2 tahy ji vracejí podle pásma): kolik připravenosti noční ubere, '
                     + 'se zatím nikdy neměřilo (zprávy počet poslaných mechů neuvádějí).'
-                    + (fn.share !== null ? ` Plán počítá každou jednotku jako 1: ~${cz(fn.rBefore, 1)} → ~${cz(fn.rAfter, 1)} %.` : ''));
+                    + (fn.share !== null ? ` Plán počítá každou jednotku jako 1: ~${cz(fn.rBefore, 1)} → ~${cz(fn.rDrop, 1)} % hned po útoku (po jeho 2 tazích ~${cz(fn.rAfter, 1)} %).` : ''));
             }
             if (fa) {
                 items.push(`<strong>Nálet:</strong> vaše ztráta ≈ ${units(fa.lost, 'A')}, jeho ≈ ${cz(fa.lj)}`
                     + (fa.rH < 100 ? ` (při jeho ${czr(fa.rH)} % ztrácíte méně než při 100 % – odhad z jediného případu).` : '.'));
             }
-            items.push('U každého útoku si zapište: kolik jednotek jste poslali, vaši připravenost hned po útoku a kolik tahů jste '
+            items.push('U každého útoku si zapište: kolik jednotek jste poslali, vaši připravenost před ním a po něm (po jeho 2 tazích) a kolik tahů jste '
                 + 'do dalšího útoku odehráli. Z toho se zpřesní pokles připravenosti a ztráty.');
             checks = `<h3 class="nalet-h">Po prvním útoku každého typu zkontrolujte</h3><ul class="poznatky-list">${items.map(x => `<li>${x}</li>`).join('')}</ul>`;
         }
@@ -2675,11 +2710,11 @@
             `${OK} <strong>Noční – XP</strong>: preset noční (c 0,25, bez minima, za čarou −15 %); 74 ze 79 nočních do 5 %.`,
             `${OK} <strong>Nálet – co ověřeno</strong>: strop jeho ztrát 16 % stíhaček, bunkry 0,97 % poslaných (nejvýš 4 %), základny ${c.fortified ? '5 % (opevněné)' : '10 % (bez opevnění podle nápovědy, na náletu neměřeno)'}, spokojenost, výše XP (preset 4.12).`,
             `${EST} <strong>Nálet – odhad</strong>: jeho ztráty stíhaček pod stropem a vaše ztráty (zákony plánovače náletu výše: jeho ztráty 4,85 % poslaných, bez stropu přesně 5× jeho ztráta bunkrů v 18 náletech různých hráčů; vaše ztráty úměrně poslaným, ±0,6 % u 22 útoků #95 na .ghosta se známým počtem stíhaček, ±2,5 % u 52 náletů mazea a dalších; pozdní útoky dávají v modelu o 6–10 % méně XP, než přišlo).`,
-            `<strong>Nálet – velikost</strong>: 1,2×, 1,4×, 1,7×, 2×, 2,5× jeho síly, velikost z plánovače náletu, jeho strop nebo všechny stíhačky. Jde-li jen nálet (žádný plán s týlem ani nočním), je kolo přímo plán náletu výše: jeho útoky, jeho čísla, jeho laťka i jeho verdikt (s limitem tahů jen útoky, které se vejdou; máte-li méně stíhaček, než posílá, samotné nálety s vašimi). Jinak jsou útoky plánu náletu výše jedním z plánů kola, spočítané podle zákonů kola: kolo mezi útoky odehraje i tahy náhrady ztrát, které plánovač náletu jen připočte (další, menší útok pošle, jakmile je připravený). V nich se vaše připravenost dál obnovuje a vaše prestiž roste o vyrobené stíhačky, takže tytéž útoky dají podle kola skoro vždy méně XP a někdy zaberou méně tahů: s méně než 10 útoky obvykle nanejvýš o 2 % XP a tah, s 10 a víc útoky zhruba v polovině případů o 3 % a víc, v desetině o víc než 10 % XP (nejvýš ~30 % a o několik tahů). Vlastní čísla plánovače se s plány kola nesrovnávají a do laťky nevstupují. Jako samotné nálety je ukážu, když dají nejvýš o 1,5 tahu (v XP při laťce) méně než nejlepší samotné nálety (celé tahy samy posunou součet o tah nebo dva), laťku dají, pokud ji dají ty nejlepší, a když s nimi místo všech samotných náletů vyhraje stejný druh plánu (samotné nálety, nebo plán s týlem či nočním) jako se všemi plány: o druhu útoků rozhodují všechny plány kola, ne útoky plánu náletu. Jinak ukážu nejlepší samotné nálety kola a napíšu proč. S limitem tahů jen útoky, které se vejdou.`,
+            `<strong>Nálet – velikost</strong>: 1,2×, 1,4×, 1,7×, 2×, 2,5× jeho síly, velikost z plánovače náletu, jeho strop nebo všechny stíhačky. Jde-li jen nálet (žádný plán s týlem ani nočním), je kolo přímo plán náletu výše: jeho útoky, jeho čísla, jeho laťka i jeho verdikt (s limitem tahů jen útoky, které se vejdou; máte-li méně stíhaček, než posílá, samotné nálety s vašimi). Jinak jsou útoky plánu náletu výše jedním z plánů kola, spočítané podle zákonů kola: plánovač náletu mezi útoky hraje stejné tahy jako kolo (i tahy náhrady ztrát), takže tytéž útoky dají podle obou stejně XP za stejné tahy (do 9. 12. hrál jen 2 + dopřipravení a náhradu ztrát připočetl, a podle kola pak dávaly skoro vždy méně XP). Vlastní čísla plánovače se s plány kola nesrovnávají a do laťky nevstupují. Jako samotné nálety je ukážu, když dají nejvýš o 1,5 tahu (v XP při laťce) méně než nejlepší samotné nálety (celé tahy samy posunou součet o tah nebo dva), laťku dají, pokud ji dají ty nejlepší, a když s nimi místo všech samotných náletů vyhraje stejný druh plánu (samotné nálety, nebo plán s týlem či nočním) jako se všemi plány: o druhu útoků rozhodují všechny plány kola, ne útoky plánu náletu. Jinak ukážu nejlepší samotné nálety kola a napíšu proč. S limitem tahů jen útoky, které se vejdou.`,
             `${HELP} <strong>Vlastenec</strong> (jeho obranný generál; nápověda 6.3.3): ${c.vlast > 0 ? `úroveň ${cz(c.vlast)}, vaše ztráty jednotek × ${cz(c.vlastF, 2)} v týlu, nočním i náletu` : 'nemá (pole „Jeho Vlastenec“ prázdné)'}; jeho +4 % obrany za úroveň je v jeho bonusu z karty Bonus.`,
             `${HELP} <strong>Protiletecká obrana</strong> (jeho pokrok; nápověda, Technologie): ${c.po ? 'zaškrtnutá' : 'nezaškrtnutá'}. Má-li ji, jeho bunkry brání proti náletu dvojnásob (v jeho síle a bezpečném minimu celé bunkry místo poloviny), vaše ztráty stíhaček jsou o 20 % vyšší a základen zničíte o 20 % méně. Na datech zatím neověřeno: .ghost ji nemá.`,
             `${FIT} <strong>Nálet po týlech</strong>: vaše ztráty × (jeho připravenost ÷ 100)<sup>0,9</sup> (jediný případ, #152 4. 12.).`,
-            `${HELP} <strong>Vaše připravenost</strong> klesne o (pokles na 10 % armády) × 10 × poslané jednotky ÷ armáda; každá jednotka (stíhačka, mech, tank) počítá 1 (nápověda 6.2.4: čím větší část armády útočí, tím víc klesá). Armáda = všechny vaše jednotky i s bunkry, aspoň stíhačky, mechové a tanky z formuláře; pokles jde podle podílu z celé armády, takže větší armáda útok zmenší; roste o výrobu během tahů útoku a klesá o ztráty (jako v plánovači náletu). Dopřipravení na cíl jako u náletu. U nočního: na #152 (3.–4. 12.) seděly tahy mezi nočními (viděno ~60 a 49) s armádou ~330–360 tisíc jednotek, kterou jste tehdy s mechy měli, a poklesem 3,5 změřeným na ~170 tisících z 8. 12.; s poklesem počítaným na jednotku (do 9. 12.) to vycházelo 97 a 78 tahů. Zadávejte proto armádu, jakou máte teď, a pokles změřený na ní.`,
+            `${HELP} <strong>Vaše připravenost</strong> útokem hned klesne o (pokles na 10 % armády) × 10 × poslané jednotky ÷ armáda, nejníž na 40 %, a 2 tahy útoku ji už vracejí podle pásma (dopřipravení začíná od té viděné hodnoty); každá jednotka (stíhačka, mech, tank) počítá 1 (nápověda 6.2.4: čím větší část armády útočí, tím víc klesá). Armáda = všechny vaše jednotky i s bunkry, aspoň stíhačky, mechové a tanky z formuláře; pokles jde podle podílu z celé armády, takže větší armáda útok zmenší; roste o výrobu během tahů útoku a klesá o ztráty (jako v plánovači náletu). Dopřipravení na cíl jako u náletu. U nočního: na #152 (3.–4. 12.) vychází s armádou ~330–360 tisíc jednotek, kterou jste tehdy s mechy měli, a poklesem ~4,7 mezi nočními 65 a 50 tahů (viděno ~60 a 49): 3. 12. sedí, 4. 12. o 5 tahů víc a nižší pokles to nespraví – tahy pak určuje náhrada ztracených mechů; s armádou formuláře 210 000 a poklesem 4,5 to vychází 85 a 67 tahů. Zadávejte proto armádu, jakou máte teď, a pokles změřený na ní.`,
             `${ASS} <strong>Tahy útoku</strong> = to delší z: 2 + dopřipravení, nebo tahy, které vyrobí ztracené jednotky – jako v plánovači náletu. Jedna výroba pro všechny jednotky (stíhačky ${cz(c.prod)}, mechové ${cz(c.prodM)}, tanky ${cz(c.prodT)} za tah; tanky odhad): co se vyrobí navíc, jde do zásoby (v tazích výroby) na ztráty dalších útoků${c.bankAcross ? ', i jiného typu – třeba tahy týlů vyrobí mechy na ztráty pozdějších nočních' : ' jen téhož typu: každý typ útoku má vlastní zásobu, nálety po týlu pokračují s tou, kterou nechaly nálety před ním'} (zaškrtávátko „Výroba během útoků jde do zásoby i pro další typ útoku“). Vaše zásoba jednotek je, jak ji zadáte.`,
             `${ASS} <strong>On během kola nehraje tahy</strong>: na .ghostovi to platilo v 6 kolech náletů (až 12 útoků), na #49 a #152 ve 3 dalších; jiné cíle se mezi týly obnovovaly a kola s týlem a nočním bývají delší.`,
             `<strong>Výběr</strong>: vše v celých tazích, jak se kolo hraje. Laťka = ${barLaw}; zisk nad laťkou = XP − laťka × tahy. Vyhraje největší zisk, při skoro shodě (do desetiny tahu) méně tahů; když laťku nedá žádný plán, ukážu ten s nejvíc XP za tah. Hraje-li vítěz nálety před týlem, zkusím ještě týl hned, jak jde (nálety rozdělené kolem něj, v celých tazích); vezmu to, jen když to dá o víc než desetinu tahu víc. Bloky nejvýš: týl ${K.MAX.T}×, noční ${K.MAX.N}×, nálet ${K.MAX.A}× (plán náletu výše má tolik útoků, kolik mu dovolí jeho „Počet útoků“). Prošel jsem ${cz(res.count)} ${plural(res.count, FORMS.plan)}${extraText(res)} za ${cz(res.ms)} ms.`,

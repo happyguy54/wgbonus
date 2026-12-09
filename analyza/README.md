@@ -205,6 +205,13 @@ round in one of two ways:
   count. Its own numbers are not in the round, not in the bar and in no
   comparison.
 
+Since 9.12 (the attack drops readiness at once and its 2 turns regain by
+band, so re-readies got ~4 points cheaper and T < cost became common)
+planRound plays T = max(cost, refill turns) in "doplnit": the losses are
+rebuilt before the next raid, as raidTurns plays, and the two counts agree
+exactly (192 inputs checked). "Nedoplňovat" keeps the older T below. The
+rest of this paragraph is the state before 9.12.
+
 Why one accounting: planRound advances your readiness, army and prestiž by
 the turns actually played, T = max(2 + re-ready, turns that refill the
 stock for the next send), while it counts cost = max(2 + re-ready, turns
@@ -1105,11 +1112,11 @@ either bank setting; týl + nálet −8 073 (11× nálet, 1× týl), all three
 −26 188 (12× nálet, 7× týl, 1× noční), and under the verdict "Týl ani noční
 tažení se nevyplatí (níže)".
 Since 9.12 the drop stays 4.5 on the 392 000 units (the same raid a smaller
-share) and the noční XP is × 0.875 past the line. The round is all three
-types: 14× nálet at the minimum, 7× týl at the minimum, 10× noční at 1.2×
-(at most his loss caps), the round 255 649 XP in 184 turns (1 389 per turn,
-net 9 465 at the bar 1 338); dotace every turn the same blocks, 256 097 XP in
-184 turns (net 9 913). The nálet alone is the planner's 6 raids by the
+share) and the noční XP is × 0.875 past the line. The round was then all
+three types: 14× nálet at the minimum, 7× týl at the minimum, 10× noční at
+1.2× (at most his loss caps), 255 649 XP in 184 turns (1 389 per turn,
+net 9 465 at the bar 1 338); dotace every turn the same blocks, 256 097 XP
+in 184 turns (net 9 913). The nálet alone was the planner's 6 raids by the
 round's laws, 35 426 XP in 22 turns (the planner 35 560), net 5 991; týl +
 nálet 3 340 (11× nálet, 7× týl). Under the verdict: "Týl jde až po 11
 náletech: na jeho začátku potřebuje 65 000 tanků, po nich 51 500; máte
@@ -1138,6 +1145,17 @@ planner 33 168; dotace every turn 4×, 28 211 XP in 18 turns, the planner
 28 249; týl + nálet −4 550, all three −20 729 after 13 nálety and 6 týls,
 the noční 53 points; with dotace every turn all three +3 334; at an army of
 600 000 11× nálet, 2× týl won, net 7 432.)
+
+Later on 9.12 the drop is the real one, at the attack, and the attack's 2
+turns re-ready by band; the planner plays each raid's cost, as the round.
+The round is týl + nálet: 12× nálet at the minimum, then 1× týl with every
+tank, the round 57 995 XP in 36 turns (1 611 per turn, net 7 808 at the bar
+1 394); dotace every turn the same blocks, 57 995 XP in 36 turns (net
+7 808). The nálet alone is the planner's 9 raids by the round's laws,
+45 198 XP in 27 turns (the planner 45 198), net 7 557; all three 2 976
+(14× nálet, 6× týl, 1× noční). The týl goes after the 11th nálet and is
+played after the 12th; nálety 10-12 give only ~1 221 XP per turn (bar
+1 394).
 
 **Limits (second and third review, 8.12).**
 - One block per type. Switching the send inside a type nets a little more:
