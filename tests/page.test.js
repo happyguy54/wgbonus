@@ -207,8 +207,9 @@ eq('99 % → +1', P.readyGain(99.5), 1);
 eq('90 % → +1', P.readyGain(90), 1);
 eq('89.9 % → +2', P.readyGain(89.9), 2);
 eq('75 % → +3', P.readyGain(75), 3);
-eq('62 % → +4', P.readyGain(62), 4);
-eq('45 % → +6 (help: at most 6)', P.readyGain(45), 6);
+eq('62 % → +3 (the user saw 68 % → 71 % in a turn, 9.12; it was guessed +4)', P.readyGain(62), 3);
+eq('68 % → +3 (seen)', P.readyGain(68), 3);
+eq('55 % → +4, 45 % → +5 (one less than first guessed, like 60–69 %; never measured below 68 %, help: 1–6 %)', P.readyGain(55) * 10 + P.readyGain(45), 45);
 eq('100 % → nothing', P.readyGain(100), 0);
 eq('87 % → 98 %, dotace from 90: 5 turns (the user\'s 2 + 5)', P.reReady(87, 98, 'from90').turns, 5);
 eq('83 % → 98 %, dotace every turn: 5 turns', P.reReady(83, 98, 'always').turns, 5);
@@ -1122,7 +1123,7 @@ section('combined: third review (8.12)');
         }), [330000, 360000].map(a => `${turns(at(P152_4, a), S12, 17, 25)},${turns(at(p3, a), S10, 16, 23)}`).join(' / '));
         // (8.12 refit: 96 and 77 with the old nálet laws: the nálety before them bank a little less)
         eq('…with the old per-unit drop (the form\'s army 210 000, drop 4,5) they cost 97 and 78 turns: 175 against 108,8 seen', [turns(P152_4, S12, 17, 25), turns(p3, S10, 16, 23)].join(), '97,78');
-        eq('…with dotace every turn 71 and 57', [turns(al(P152_4), S12, 17, 25), turns(al(p3), S10, 16, 23)].join(), '71,57');
+        eq('…with dotace every turn 72 and 57 (71 and 57 with +4 at 60–69 %, before 9.12)', [turns(al(P152_4), S12, 17, 25), turns(al(p3), S10, 16, 23)].join(), '72,57');
         // (until 9.12 the drop was raised with the army, which ruled the army out: 300 000 with the drop raised in proportion
         // gave 72 and 58 with dotace every turn, as 71 and 57)
         eq('…the old rule could not fit them with a larger army: 300 000 with the drop raised in proportion (dotace every turn) 72 and 58',

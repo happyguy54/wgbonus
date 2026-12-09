@@ -1265,8 +1265,9 @@ A raid's turn cost = max(2 + re-ready, jets lost ÷ production); re-ready =
 whole turns from the readiness after the raid (drop = 4.5 points per 10 % of
 the army sent, 78k of ~210k → 83 %, never below 40 %) back to 98 %. Each
 played turn gives readiness by band (the user, 7.12; help 6.2.4 says 1–6 %
-per turn): +1 at 90–99 %, +2 at 80–89 %, +3 at 70–79 % and +4 at 60–69 % (the
-user's expectation), so +5 / +6 below; dotace adds +2. The user's habit is to
+per turn): +1 at 90–99 %, +2 at 80–89 %, +3 at 70–79 % and +3 at 60–69 % (seen
+9.12: 68 % → 71 % in a turn; +4 was the user's first guess), so +4 / +5 below
+(unmeasured); dotace adds +2. The user's habit is to
 play turns below 90 % on other things and subsidise only from 90 % (87 % → 98 %
 in 5 turns, as they reported). With it, raids 1–3 of a ghost round are set by
 replacing ~11k jets (~10 turns), and readiness binds only from raid ~5. The
@@ -1402,6 +1403,16 @@ from the Bonus tab's Vlastenec tick and general level). Ghost has none, so the
 0.098 calibrated on him is clean; some of maze's targets had him (and some had
 Protiletecká obrana), which only shifts a round's constant in the within-round
 checks. Not checked on data yet.
+
+**A whole-army attack (9.12).** The user's dobyvačný with the whole army (bunkers
+don't attack) took readiness from 100 to 68 % (then +3 to 71 % in its first turn).
+The 92k nálet, about half of the ~189k units, took 25 (75 %, seen 81 after its 2
+turns). So the second half of the army added only 7 points: the drop flattens at
+large shares (if a normal attack drops like a tactical one per share; the help
+says tactical attacks drop the least). The planner's straight line (3.9 per 10 %
+on that army) would take 39. Not changed: planned raids stay at or under about
+half the army, where the line was measured; it matters for noční with most of
+your mechs or all-in attacks. One reading at ~75 % of the army would pin the curve.
 
 **Send size after the 8.12 refit.** With your losses in proportion to the
 send the real trend above is all that is left, and stronger: where his

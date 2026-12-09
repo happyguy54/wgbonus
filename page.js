@@ -90,10 +90,12 @@
         return m;
     }
 
-    /* Readiness gained by one played turn (the user, 7.12; help 6.2.4 "1–6 %
-     * per turn"): +1 at 90–99 %, +2 at 80–89 %, +3 at 70–79 %, +4 at 60–69 %
-     * (the user expects these two), so +5 and +6 below; never under 40 %. */
-    const readyGain = r => r >= 100 ? 0 : r >= 90 ? 1 : r >= 80 ? 2 : r >= 70 ? 3 : r >= 60 ? 4 : r >= 50 ? 5 : 6;
+    /* Readiness gained by one played turn (the user, 7.12 and 9.12): +1 at
+     * 90–99 %, +2 at 80–89 %, +3 at 70–79 %, +3 at 60–69 % (seen: 68 % → 71 %
+     * in the first turn after a dobyvačný with the whole army; it was guessed
+     * +4), then +4 and +5 below (never measured; help 6.2.4: 1–6 % per turn);
+     * never under 40 %. */
+    const readyGain = r => r >= 100 ? 0 : r >= 90 ? 1 : r >= 80 ? 2 : r >= 60 ? 3 : r >= 50 ? 4 : 5;
 
     /* Turns from readiness r back to the target. Dotace adds +2 in a turn:
      * 'always', 'never', or 'from90' (the user's habit: play the turns below
