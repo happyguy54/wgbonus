@@ -332,6 +332,27 @@ const LIMIT_MS = 1500;
 const timed = f => { let [r, t] = ms(f); if (t > LIMIT_MS) { const [r2, t2] = ms(f); if (t2 < t) { r = r2; t = t2; } } return [r, t]; };
 const planStr = p => p ? p.blocks.map(b => `${b.type}${b.n}(${typeof b.pol === 'number' ? b.pol.toFixed(2) : b.pol})`).join(' ') : '-';
 
+section('his vláda (11.12): Diktatura and Komunismus half the spokojenost rate, Fundamentalismus bases ×1,5');
+{
+    const st = o => P.roundState(Object.assign({}, GHOST, { S: 110 }, o));
+    const ratio = o => { const { c, s } = st(o); const h0 = P.hisH100(c, s); P.raidNalet(c, s, { send: 70000 }, true, true); return P.hisH100(c, s) / h0; };
+    // one nálet: spokojenost 110 → 103 (−7), bases −5 %
+    const base = ratio({}), dik = ratio({ vlada: 'Diktatura' }), kom = ratio({ vlada: 'Komunismus' }), fun = ratio({ vlada: 'Fundamentalismus' });
+    const { c } = st({});
+    const bases = (z, m) => 1 + c.w + P.basesEffect(z, c.land, m);
+    eq('no vláda: his bonus × (1 − 3,5 %/1,05) for the spokojenost, × the bases ratio', base,
+        bases(2243 * 0.95, 1) / bases(2243, 1) * (1 + 0.03 * 0.5 / 1) / (1 + 0.1 * 0.5), 1e-9);
+    eq('Diktatura: the spokojenost part at 0,25 % per 1 %', dik, bases(2243 * 0.95, 1) / bases(2243, 1) * (1 + 0.03 * 0.25) / (1 + 0.1 * 0.25), 1e-9);
+    eq('Komunismus the same as Diktatura', kom, dik, 1e-12);
+    ok('…so his bonus falls less than with 0,5', dik > base, `${dik} / ${base}`);
+    eq('Fundamentalismus: bases up to 30 % (×1,5)', fun, bases(2243 * 0.95, 1.5) / bases(2243, 1.5) * (1 + 0.03 * 0.5) / (1 + 0.1 * 0.5), 1e-9);
+    eq('the bases effect ×1,5: 1 000 bases on 10 000 km → 20,0 %', P.basesEffect(1000, 10000, 1.5), 1.5 * (0.2 - 0.2 * Math.exp(-1.1)), 1e-12);
+    eq('…and as before without (13,3 %)', P.basesEffect(1000, 10000), 0.2 - 0.2 * Math.exp(-1.1), 1e-12);
+    const pr = o => P.planRound(Object.assign({}, GHOST, { S: 110, sends: [70000, 70000] }, o));
+    eq('the nálet planner the same: raid 2 his multiplier, Diktatura over none', pr({ vlada: 'Diktatura' }).rows[1].H / pr({}).rows[1].H, dik / base, 1e-9);
+    eq('an unknown vláda counts as none', ratio({ vlada: 'Nesmysl' }), base, 1e-12);
+}
+
 section('combined: the nálet alone at planBest\'s size, in whole turns, is planBest\'s run');
 {
     const b = P.planBest(GHOST), R = P.planCombined(GHOST);

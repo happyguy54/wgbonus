@@ -42,7 +42,7 @@ function processData() {
     //     spokojenost,
     //     plazmy: 0, // Default value
     // });
-    createEditableInputs(budovy, spokojenost, vlada);
+    createEditableInputs(budovy, spokojenost, vlada, technologie, rozloha);
 
     // The attack/defence tables are rendered with the bare "síla armády" figure;
     // vláda, GWG, pokroky and generálové are applied by refreshBonuses(). Run it
@@ -68,7 +68,7 @@ const unitStats = {
     Mechové: { attack: 2, defense: 3 },
 };
 
-function createEditableInputs(budovy, spokojenost, vlada) {
+function createEditableInputs(budovy, spokojenost, vlada, technologie = [], rozloha = 0) {
     const editableInputsDiv = document.getElementById('editableInputs');
     editableInputsDiv.innerHTML = ''; // Clear existing inputs
 
@@ -89,12 +89,14 @@ function createEditableInputs(budovy, spokojenost, vlada) {
     pokroky.bezpecaky = false;
     pokroky.protiletecka = false;
     pokroky.plazmy = false;
+    pokroky.androidi = false;   // +10 % maximum of every technology (Síla zbraní's too)
+    const silaZbrani = technologie.find(t => t.name === 'Síla zbraní')?.value || 0;
 
     // Default values grouped into categories
     const defaultValues = {
         silaArmady: {
             pripravenost: 100,
-            silaZbraniEffect: 40,
+            silaZbraniEffect: calculateSilaZbraniEffect(silaZbrani, rozloha, vlada, false),
             vojenskeZakladny: budovy.find(b => b.name === 'Vojenské základny')?.value || 0,
             zkusenostiEffect: 25,
             spokojenost: spokojenost,
@@ -139,6 +141,14 @@ function createEditableInputs(budovy, spokojenost, vlada) {
     const generaloveTable = createTable('Generálové', defaultValues.generalove);
     flexContainer2.appendChild(generaloveTable);
     editableInputsDiv.appendChild(flexContainer2);
+
+    // The síla zbraní effect follows the technology, land, vláda and Androidi
+    // on every refresh until the user types a value of their own.
+    const sz = document.getElementById('input-silaZbraniEffect');
+    if (sz) {
+        sz.dataset.tech = String(silaZbrani);
+        sz.addEventListener('input', () => { sz.dataset.userEdited = '1'; });
+    }
 }
 
 // Helper function to create a table.
@@ -152,6 +162,7 @@ function createTable(title, values, disabled) {
         bezpecaky:    { label: 'Bezpečnostní senzory', popis: '+50 % obrana proti agentům a partyzánům' },
         protiletecka: { label: 'Protiletecká obrana',  popis: 'dvojnásobná obrana bunkrů proti bombardování a taktickému náletu' },
         plazmy:       { label: 'Plazmové zbraně',      popis: 'zvyšuje efekt vojenských základen' },
+        androidi:     { label: 'Androidi',             popis: '+10 % maximální efekt všech technologií (síla zbraní: max 40 % → 44 %)' },
     }, (window.WGGovernments && window.WGGovernments.ADVANCES) || {});
 
     Object.entries(values).forEach(([key, value]) => {
@@ -470,7 +481,8 @@ function appendBonusAndAttackDefenseTables(container, technologie, budovy, spoko
     pub('zkusenosti_effect', 'Zkušenosti efekt %', zkusenostiEffect);
     pub('plazmy', 'Plazmy', plazmy);
 
-    const silaZbraniEffect = calculateSilaZbraniEffect(silaZbrani, rozloha, vlada, pokroky);
+    pub('androidi', 'Androidi (pokrok)', 0);
+    const silaZbraniEffect = calculateSilaZbraniEffect(silaZbrani, rozloha, vlada, false);
     pub('sila_zbrani_effect', 'Síla zbraní efekt %', silaZbraniEffect);
 
     const zakladnyEffect = calculateZakladnyEffect(vojenskeZakladny, rozloha, vlada, plazmy);
@@ -501,7 +513,8 @@ function refreshBonuses() {
 
     // Get updated values from inputs
     const pripravenost = parseFloat(document.getElementById('input-pripravenost').value) || 100;
-    const silaZbraniEffect = parseFloat(document.getElementById('input-silaZbraniEffect').value) || 0;
+    const szEl = document.getElementById('input-silaZbraniEffect');
+    let silaZbraniEffect = parseFloat(szEl.value) || 0;
     const vojenskeZakladny = parseFloat(document.getElementById('input-vojenskeZakladny').value) || 0;
     const zkusenostiEffect = parseFloat(document.getElementById('input-zkusenostiEffect').value) || 25;
     const spokojenost = parseFloat(document.getElementById('input-spokojenost').value) || 100;
@@ -526,7 +539,7 @@ function refreshBonuses() {
     // Read every advance checkbox, so adding one to the table needs no change here.
     const pokroky = {};
     const advanceIds = (window.WGGovernments ? Object.keys(window.WGGovernments.ADVANCES) : [])
-        .concat(['pohranicne', 'bezpecaky', 'protiletecka', 'plazmy']);
+        .concat(['pohranicne', 'bezpecaky', 'protiletecka', 'plazmy', 'androidi']);
     advanceIds.forEach(id => {
         const el = document.getElementById('checkbox-' + id);
         pokroky[id] = !!(el && el.checked && !el.disabled);
@@ -537,6 +550,13 @@ function refreshBonuses() {
         ochranca: document.getElementById('checkbox-ochranca').checked,
         vlastenec: document.getElementById('checkbox-vlastenec').checked,
     };
+
+    // Síla zbraní from the technology, unless the user typed a value
+    if (window.WGVars) WGVars.set('androidi', 'Androidi (pokrok)', pokroky.androidi ? 1 : 0, 'Bonusy');
+    if (szEl.dataset.tech !== undefined && !szEl.dataset.userEdited) {
+        silaZbraniEffect = Number(calculateSilaZbraniEffect(Number(szEl.dataset.tech) || 0, rozloha, vlada, !!pokroky.androidi));
+        szEl.value = silaZbraniEffect;
+    }
 
     // Recalculate bonuses
     const pripravenostEffect = (100 - pripravenost).toFixed(1);
@@ -608,11 +628,22 @@ function builtinOverride(id) {
     return WGFormulas.builtinOverride(id);
 }
 
-// Calculate the effect of silaZbrani
-function calculateSilaZbraniEffect(silaZbrani, rozloha, vlada, pokroky = []) {
+// Calculate the effect of silaZbrani: max × (1 − e^(−0,4 × tech ÷ rozloha)).
+// The max is 40 % plus 10 % of it per bonus (they add): the vláda's on military
+// technologies (help vlady.htm: Demokracie +10 %, Robokracie +20 %,
+// Fundamentalismus −25 %) and Androidi (+10 % maximální efekt všech
+// technologií, techno.htm). Fitted to the user's readings (11.12), all within
+// rounding: Diktatura with Androidi on 10 000 km, 2 000 … 40 000 tech → 103 …
+// 135 %, 1M → 144 %; 50 000 tech on 20 000 / 30 000 / 50 000 km → 128 / 121 /
+// 115 %; maxima Robokracie 48 (52 with Androidi), Demokracie 48 and
+// Fundamentalismus 34 with Androidi. (Until 11.12 a flat 40 %.)
+function calculateSilaZbraniEffect(silaZbrani, rozloha, vlada, androidi = false) {
     const o = builtinOverride('sila_zbrani_effect');
     if (o !== null) return Number(o.toFixed(2));
-    return 40;
+    const gov = window.WGGovernments ? window.WGGovernments.forName(vlada) : {};
+    const max = 40 * (1 + ((gov.vojenskeTechnologie || 0) + (androidi === true ? 10 : 0)) / 100);
+    const x = rozloha > 0 ? (Number(silaZbrani) || 0) / rozloha : 0;
+    return Number((max * (1 - Math.exp(-0.4 * x))).toFixed(2));
 }
 
 // Calculate the effect of vojenskeZakladny

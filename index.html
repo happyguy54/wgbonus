@@ -22,8 +22,8 @@
     </script>
 </head>
 <body>
-<script src="governments.js?v=202611041323"></script>
-<script src="script.js?v=202612071900"></script>
+<script src="governments.js?v=202612111200"></script>
+<script src="script.js?v=202612111200"></script>
 
 <nav class="page-tabs" role="tablist">
     <button type="button" class="page-tab" data-tab="bonus" role="tab">Bonus</button>
@@ -163,12 +163,13 @@ Výzkum vesmíru 	16696
             <tr><td class="rname l"><label for="pl_fortified">Opevněné vojenské základny</label><div class="plan-hint">nálet 5 % základen místo 10 %, noční 6 % místo 12 %</div></td><td class="rdata r"><input id="pl_fortified" name="fortified" type="checkbox" checked></td></tr>
             <tr><td class="rname l"><label for="pl_po">Protiletecká obrana</label><div class="plan-hint">jeho pokrok (zprávy ho neukazují; farmy ho obvykle mají): jeho bunkry brání proti náletu dvojnásob, vaše ztráty stíhaček +20 %, zničených základen −20 % (nápověda, Technologie)</div></td><td class="rdata r"><input id="pl_po" name="po" type="checkbox"></td></tr>
             <tr><td class="rname l"><label for="pl_vlast">Jeho Vlastenec (úroveň)</label><div class="plan-hint">jeho obranný generál: vaše ztráty jednotek +2 % za úroveň v každém útoku; jeho +4 % obrany za úroveň už je v jeho taktické obraně z karty Bonus (když ho tam zaškrtnete). Prázdné = nemá</div></td><td class="rdata r"><input id="pl_vlast" name="vlast" type="number" step="1" min="0" value="" class="formula-input" placeholder="nemá"></td></tr>
+            <tr><td class="rname l"><label for="pl_vlada">Jeho vláda</label><div class="plan-hint">Diktatura a Komunismus: spokojenost mu bere jen 0,25 % síly na 1 % (jinak 0,5 %), takže pokles spokojenosti během kola ho oslabí o polovinu méně; Fundamentalismus: základny až +30 % (jinak +20 %). Import ji vezme ze zprávy na kartě Bonus</div></td><td class="rdata r"><select id="pl_vlada" name="vlada"><option value="">jiná / neznámá</option><option value="Demokracie">Demokracie</option><option value="Republika">Republika</option><option value="Technokracie">Technokracie</option><option value="Komunismus">Komunismus</option><option value="Diktatura">Diktatura</option><option value="Fundamentalismus">Fundamentalismus</option><option value="Anarchie">Anarchie</option><option value="Feudalismus">Feudalismus</option><option value="Robokracie">Robokracie</option></select></td></tr>
             <tr><td class="rname l"><label for="pl_land">Rozloha (km²)</label></td><td class="rdata r"><input id="pl_land" name="land" type="number" step="1" value="16177" class="formula-input"></td></tr>
             <tr><td class="rname l"><label for="pl_S">Spokojenost (%)</label></td><td class="rdata r"><input id="pl_S" name="S" type="number" step="any" value="99.38" class="formula-input"></td></tr>
             <tr><td class="rname l"><label for="pl_pd">Prestiž</label></td><td class="rdata r"><input id="pl_pd" name="pd" type="number" step="1" value="1793414" class="formula-input"></td></tr>
             <tr><td class="rname l"><label for="pl_hisPct">Jeho taktická obrana (%)</label><div class="plan-hint">karta Bonus → Bonus % taktický u obrany, při jeho připravenosti 100 % (import ji přepočítá)</div></td><td class="rdata r"><input id="pl_hisPct" name="hisPct" type="number" step="any" value="465" class="formula-input"></td></tr>
             <tr><td class="rname l"><label for="pl_rH0">Jeho připravenost (%)</label><div class="plan-hint">zpráva z rozvědky ji neukazuje; 100, když na něj v tomto kole nikdo neútočil; import ji vezme z karty Bonus. Jeho síla × připravenost, vaše ztráty × připravenost<sup>0,9</sup> (odhad z jediného případu); platí pro nálet i kolo níže</div></td><td class="rdata r"><input id="pl_rH0" name="rH0" type="number" step="any" value="100" class="formula-input"></td></tr>
-            <tr><td class="rname l"><label for="pl_w">Síla zbraní – efekt (%)</label><div class="plan-hint">jen pro pokles jeho bonusu během kola</div></td><td class="rdata r"><input id="pl_w" name="w" type="number" step="any" value="40" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_w">Síla zbraní – efekt (%)</label><div class="plan-hint">jen pro pokles jeho bonusu během kola; import ho vezme z karty Bonus: nejvýš 40 % (+10 % z toho Demokracie, +20 % Robokracie, −25 % Fundamentalismus, +10 % Androidi) × (1 − e<sup>−0,4 × technologie ÷ rozloha</sup>)</div></td><td class="rdata r"><input id="pl_w" name="w" type="number" step="any" value="40" class="formula-input"></td></tr>
             <tr><td class="rname l"><label for="pl_hisRank">Hodnost</label></td><td class="rdata r"><input id="pl_hisRank" name="hisRank" type="number" step="1" value="12" class="formula-input"></td></tr>
         </table>
         <table class="vis_tbl">
@@ -260,8 +261,8 @@ Výzkum vesmíru 	16696
 
 <script src="formula-engine.js?v=202611100900"></script>
 <script src="attacks.js?v=202612091900"></script>
-<script src="formula-ui.js?v=202611261200"></script>
+<script src="formula-ui.js?v=202612111200"></script>
 <script src="attacks-ui.js?v=202612091900"></script>
-<script src="page.js?v=202612092330"></script>
+<script src="page.js?v=202612111200"></script>
 </body>
 </html>

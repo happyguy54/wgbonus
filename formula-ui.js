@@ -165,8 +165,10 @@
         {
             id: 'sila_zbrani_effect',
             label: 'Síla zbraní — efekt',
-            expression: '40',
-            note: 'V script.js je zatím pevná hodnota 40 %, nezávislá na technologii.',
+            expression: '(40 + 4 * (vlada_demokracie + 2 * vlada_robokracie - 2.5 * vlada_fundamentalismus + androidi))'
+                      + ' * if(rozloha > 0, 1 - exp(-0.4 * sila_zbrani / max(rozloha, 1)), 0)',
+            note: 'Odpovídá calculateSilaZbraniEffect() v script.js: maximum 40 % (+10 % z něj za Demokracii, +20 % '
+                + 'Robokracie, −25 % Fundamentalismus, +10 % Androidi) × (1 − e^(−0,4 × technologie ÷ rozloha)).',
         },
         {
             id: 'zakladny_effect',

@@ -61,8 +61,17 @@
     /* A checkbox value; d when it was never given (older saved forms, tests). */
     const flag = (v, d) => v === undefined || v === null ? d
         : !(v === false || v === 'false' || v === 0 || v === '0' || v === '');
-    /* The spokojenost part of his bonus (help 6.2.4: 0.5 % per point). */
-    const spokF = s => 1 + Math.max(-0.5, Math.min(0.4, (s - 100) * 0.005));
+    /* The spokojenost part of his bonus (help 6.2.4: 0.5 % per point; help
+     * 5.6.1: 0.25 % under Diktatura and Komunismus), spokojenost 0–180 %. */
+    const spokF = (s, rate = 0.5) => 1 + (Math.min(180, Math.max(0, s)) - 100) * rate / 100;
+    /* His vláda (the form's "vlada"): the spokojenost rate and the bases'
+     * maximum (Fundamentalismus +50 %: 30 % instead of 20 %; the user's
+     * readings 11.12: 1 000 / 3 000 / 5 000 bases on 10 000 km → 20 / 29 / 30 %). */
+    const VLADY = ['Demokracie', 'Republika', 'Technokracie', 'Komunismus', 'Diktatura', 'Fundamentalismus', 'Anarchie', 'Feudalismus', 'Robokracie'];
+    const govOf = v => ({
+        spokRate: v === 'Diktatura' || v === 'Komunismus' ? 0.25 : 0.5,
+        zMul: v === 'Fundamentalismus' ? 1.5 : 1,
+    });
 
     /* His jets lost when you send n jets against j of his. */
     function killed(n, j) {
@@ -73,9 +82,11 @@
     /* The bases part of his bonus (help 6.2.4: 0–20 %). The last one is
      * kept: a týl leaves his bases as they were, so a block of týls asks for
      * the same one again (a search plays over a million raids). */
-    let basesZ = NaN, basesLand = NaN, basesVal = 0;
-    const basesEffect = (z, land) => {
-        if (z !== basesZ || land !== basesLand) { basesZ = z; basesLand = land; basesVal = land > 0 ? 0.2 - 0.2 * Math.exp(-11 * z / land) : 0; }
+    let basesZ = NaN, basesLand = NaN, basesMul = NaN, basesVal = 0;
+    const basesEffect = (z, land, mul = 1) => {
+        if (z !== basesZ || land !== basesLand || mul !== basesMul) {
+            basesZ = z; basesLand = land; basesMul = mul; basesVal = land > 0 ? mul * (0.2 - 0.2 * Math.exp(-11 * z / land)) : 0;
+        }
         return basesVal;
     };
 
@@ -281,8 +292,9 @@
         const basesK = flag(o.fortified, true) ? M.BASES : M.BASES_OPEN;
         const po = flag(o.po, false), bW = po ? 1 : 0.5;   // his Protiletecká obrana (M.PO_*)
         const vlast = Math.max(0, num(o.vlast) || 0), vlastF = 1 + M.VLAST_LOSS * vlast;   // his Vlastenec level
-        const hisAt = (z, s) => H0 * (1 + w + basesEffect(z, land)) / (1 + w + basesEffect(Z0, land))
-            * (S0 === null ? 1 : spokF(s) / spokF(S0));
+        const gov = govOf(o.vlada);   // his vláda: spokojenost rate, bases maximum
+        const hisAt = (z, s) => H0 * (1 + w + basesEffect(z, land, gov.zMul)) / (1 + w + basesEffect(Z0, land, gov.zMul))
+            * (S0 === null ? 1 : spokF(s, gov.spokRate) / spokF(S0, gov.spokRate));
         const gens = { strateg: !!o.strateg, nacionalista: !!o.nacionalista, osvoboditel: !!o.osvoboditel };
         const econFrom = pos(o.econFrom, Infinity);
         const yoursAt = (i, pa, pd) => base * (i >= econFrom ? 1 : generalMul(gens, o.genLevel, pa, pd));
@@ -570,7 +582,7 @@
         const fortified = flag(o.fortified, true), po = flag(o.po, false), vlast = Math.max(0, num(o.vlast) || 0);
         const known = { J: finite(o.J) && num(o.J) >= 0, T: finite(o.T) && num(o.T) >= 0, M: finite(o.M) && num(o.M) >= 0, X: finite(o.X) && num(o.X) >= 0 };
         const c = {
-            H0, land, w, Z0, S0, den: 1 + w + basesEffect(Z0, land), spok0: S0 === null ? 1 : spokF(S0),
+            H0, land, w, Z0, S0, gov: govOf(o.vlada),
             h6: num(o.hisRank) >= 6 ? K.NOC.H6 : 1, fortified, po, vlast, vlastF: 1 + M.VLAST_LOSS * vlast,
             basesA: fortified ? M.BASES : M.BASES_OPEN, basesN: fortified ? K.NOC.SZ / 2 : K.NOC.SZ,
             base, baseR: base * (o.robo ? M.ROBO : 1),
@@ -588,6 +600,8 @@
             bankAcross: flag(o.bankAcross, true),
             known,
         };
+        c.den = 1 + w + basesEffect(Z0, land, c.gov.zMul);
+        c.spok0 = S0 === null ? 1 : spokF(S0, c.gov.spokRate);
         c.can = { T: known.T && c.myT > 0, N: known.M && known.X && c.myM > 0, A: known.J && c.myJ > 0 };
         c.have = { T: c.myT, N: c.myM, A: c.myJ };
         // the whole army for the readiness drop: at least your jets, mechs and tanks of the form,
@@ -612,8 +626,8 @@
     });
 
     /* His multiplier at readiness 100, at his current bases and spokojenost. */
-    const hisH100 = (c, s) => c.H0 * (1 + c.w + basesEffect(s.Z, c.land)) / c.den
-        * (c.S0 === null ? 1 : spokF(s.S) / c.spok0);
+    const hisH100 = (c, s) => c.H0 * (1 + c.w + basesEffect(s.Z, c.land, c.gov.zMul)) / c.den
+        * (c.S0 === null ? 1 : spokF(s.S, c.gov.spokRate) / c.spok0);
     /* Yours in this raid: Robokracie for noční and nálet; no attack general
      * from the econFrom-th nálet on (týl and noční keep it). */
     const econAt = (c, s, type) => type === 'A' && s.kA + 1 >= c.econFrom;
@@ -1666,7 +1680,9 @@
         // after the raid: his units, and his multiplier decayed by the bases and spokojenost he lost (as planRound)
         const land = pos(o.land, 0), w = Number.isFinite(num(o.w)) ? num(o.w) / 100 : 0.4;
         const J1 = Math.max(0, J0 - lj), B1 = Math.max(0, B0 - lb), Z1 = Math.max(0, Z0 - lz), S1 = Number.isFinite(drop) ? S0 - drop : S0;
-        const H1 = H0 * (1 + w + basesEffect(Z1, land)) / (1 + w + basesEffect(Z0, land)) * spokF(S1) / spokF(S0);
+        const gov = govOf(o.vlada);
+        const H1 = H0 * (1 + w + basesEffect(Z1, land, gov.zMul)) / (1 + w + basesEffect(Z0, land, gov.zMul))
+            * spokF(S1, gov.spokRate) / spokF(S0, gov.spokRate);
         const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz;
         return {
             partial, lj, lb, lz, la, drop, xp, sent: N, capJ, capB, jMin, bMin, ratio, Y,
@@ -1703,6 +1719,9 @@
         // his Vlastenec, as ticked among the Bonus tab's generals, at its general level
         const vl = document.getElementById('checkbox-vlastenec');
         if (vl) out.vlast = vl.checked ? Math.max(0, readNum(val('input-generaloveLevel')) || 0) : 0;
+        // his vláda from the report (Diktatura, Komunismus: spokojenost ½; Fundamentalismus: bases ×1,5)
+        const vd = txt('Vláda').trim();
+        if (VLADY.includes(vd)) out.vlada = vd;
         return out;
     }
 
@@ -1889,6 +1908,7 @@
                 [form, round && round.form].forEach(f => {
                     if (!f || !f.elements[k]) return;
                     if (f.elements[k].type === 'checkbox') f.elements[k].checked = !!got[k];
+                    else if (typeof got[k] === 'string') f.elements[k].value = got[k];
                     else f.elements[k].value = Math.round(got[k] * 100) / 100;
                     n++;
                 });
@@ -1897,7 +1917,7 @@
             const rh = got.rH0 !== undefined && got.rH0 < 100
                 ? ` Jeho připravenost na kartě Bonus je ${czr(got.rH0)} %: jeho taktickou obranu počítám při 100 % (${czPct1(got.hisPct)}) a připravenost jde do pole „Jeho připravenost“; počítají s ní oba plánovače.` : '';
             if (msg) msg.textContent = n
-                ? `${n === 1 ? 'Načtena 1 hodnota' : n <= 4 ? `Načteny ${n} hodnoty` : `Načteno ${n} hodnot`} z karty Bonus.${rh}${got.po === undefined ? '' : got.po ? ' Má zaškrtnutou Protileteckou obranu: vaše ztráty stíhaček +20 %, jeho bunkry brání dvojnásob, základen zničíte o 20 % méně.' : ' Protileteckou obranu zaškrtnutou nemá (farmy ji obvykle mají: zaškrtněte ji tady nebo v Pokrocích na kartě Bonus).'}${got.vlast > 0 ? ` Jeho generál Vlastenec na úrovni ${czr(got.vlast)}: vaše ztráty jednotek +${czr(2 * got.vlast)} %.` : ''} Zkontrolujte jeho taktickou obranu: karta Bonus započte jeho generála a pokroky, `
+                ? `${n === 1 ? 'Načtena 1 hodnota' : n <= 4 ? `Načteny ${n} hodnoty` : `Načteno ${n} hodnot`} z karty Bonus.${rh}${got.po === undefined ? '' : got.po ? ' Má zaškrtnutou Protileteckou obranu: vaše ztráty stíhaček +20 %, jeho bunkry brání dvojnásob, základen zničíte o 20 % méně.' : ' Protileteckou obranu zaškrtnutou nemá (farmy ji obvykle mají: zaškrtněte ji tady nebo v Pokrocích na kartě Bonus).'}${got.vlast > 0 ? ` Jeho generál Vlastenec na úrovni ${czr(got.vlast)}: vaše ztráty jednotek +${czr(2 * got.vlast)} %.` : ''}${got.vlada === 'Diktatura' || got.vlada === 'Komunismus' ? ` Jeho vláda ${got.vlada}: pokles spokojenosti mu bere jen polovinu síly (0,25 % na 1 %).` : got.vlada === 'Fundamentalismus' ? ' Jeho vláda Fundamentalismus: základny mu dávají až +30 %, ne +20 %.' : ''} Zkontrolujte jeho taktickou obranu: karta Bonus započte jeho generála a pokroky, `
                     + 'jen když je tam zaškrtnete (u .ghosta bez nich +161,8 % místo +465 %), a týl s nočním na ní závisí nejvíc.'
                 : 'Na kartě Bonus není vložená zpráva z rozvědky.';
             render();

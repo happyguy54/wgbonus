@@ -19,11 +19,16 @@
      * spokojenostVojenska - % of military strength per 1% of spokojenost
      *                       (manual 5.6.1: 0.5 normally, 0.25 for Diktatura
      *                       and Komunismus)
+     * vojenskeTechnologie - % added to the maximum effect of military
+     *                       technologies (Síla zbraní: 40 % × (1 + this/100));
+     *                       manual 5.3: Demokracie +10, Robokracie +20,
+     *                       Fundamentalismus -25 (all technologies); the user's
+     *                       readings 11.12 confirm all three
      * poznamky           - stated effects that are NOT in the numbers above
      */
     const GOVERNMENTS = {
         'Demokracie': {
-            utok: 0, obrana: 0, spokojenostVojenska: 0.5,
+            utok: 0, obrana: 0, spokojenostVojenska: 0.5, vojenskeTechnologie: 10,
             poznamky: ['-20 % obrana proti agentům', 'nemůže vyrábět biocidní rakety'],
         },
         'Republika': {
@@ -46,7 +51,7 @@
                        'spokojenost ovlivňuje vojenskou sílu jen o 0,25 % na 1 %'],
         },
         'Fundamentalismus': {
-            utok: 0, obrana: 0, spokojenostVojenska: 0.5,
+            utok: 0, obrana: 0, spokojenostVojenska: 0.5, vojenskeTechnologie: -25,
             poznamky: ['+50 % maximální efekt vojenských základen — to už je v zakladny_effect'],
         },
         'Anarchie': {
@@ -60,7 +65,7 @@
             poznamky: ['útočníci proti němu mají -20 % zisky země a zboží (neovlivňuje sílu)'],
         },
         'Robokracie': {
-            utok: 0, obrana: 0, spokojenostVojenska: 0.5,
+            utok: 0, obrana: 0, spokojenostVojenska: 0.5, vojenskeTechnologie: 20,
             poznamky: ['+20 % v útoku i obraně pouze na noční tažení, bombardování a taktický nálet',
                        '+50 % síla rozvědky v obraně', '-50 % obrana proti partyzánským útokům'],
         },
@@ -195,7 +200,7 @@
 
     /** Modifiers for a government, or a neutral set when the name is unknown. */
     function forName(vlada) {
-        return GOVERNMENTS[vlada] || { utok: 0, obrana: 0, spokojenostVojenska: 0.5, poznamky: [], unknown: true };
+        return GOVERNMENTS[vlada] || { utok: 0, obrana: 0, spokojenostVojenska: 0.5, vojenskeTechnologie: 0, poznamky: [], unknown: true };
     }
 
     const advance = id => ADVANCES[id] || null;
