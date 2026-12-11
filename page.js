@@ -187,6 +187,33 @@
         return { turns: tb.ys[i] + f * (tb.ys[i + 1] - tb.ys[i]), r: goal };
     }
 
+    /* Readiness after k turns of re-ready from r (dotace as in reReady; a
+     * part of a turn gives that part of its step). */
+    function readyIn(r, k, dotace) {
+        for (let left = k; left > 1e-9 && r < 100; left -= 1) {
+            const dot = dotace === 'always' || (dotace !== 'never' && r >= 90);
+            r = Math.min(100, r + (readyGain(r) + (dot ? M.DOTACE : 0)) * Math.min(1, left));
+        }
+        return r;
+    }
+    /* The re-ready within "Nejvíc tahů na útok" (cap: the turns of one
+     * attack, its own 2 included; the user, 11.12): rr as counted when it
+     * fits, else cap − 2 turns and the readiness they reach, at which the
+     * next attack goes. */
+    function capReady(rr, rAfter, cap, dotace) {
+        if (!(cap < Infinity) || rr.turns <= cap - 2 + 1e-9) return rr;
+        const t = Math.max(0, cap - 2);
+        return { turns: t, r: readyIn(rAfter, t, dotace), capped: true };
+    }
+    /* Your strength at readiness r. The bonus you enter is the one at the
+     * readiness you attack from ("Útočit od připravenosti"); below it the
+     * strength is × r ÷ that readiness (help 6.2.4: readiness takes up to
+     * 60 % of the army's strength; the Bonus tab: total × readiness/100). */
+    const readyF = (r, target) => {
+        const g = target < 100 ? target : 100;
+        return !(r < g) ? 1 : (r > 0 ? r : 0) / g;
+    };
+
     /* The page's rank rule (attacks.js rankPenalty): −5 % per rank the
      * attacker leads beyond the first, from his rank 5, at most −20 %. */
     function rankPenalty(hu, hd) {
@@ -303,6 +330,8 @@
         const dropIn = pos(o.drop, 5), drop = dropFor(dropIn, pos(o.army, 0), army0);
         const dotace = ['always', 'never'].includes(o.dotace) ? o.dotace : 'from90';
         const target = pos(o.target, 98), r0 = pos(o.r0, 100);
+        // the most turns of one attack, its 2 included ("Nejvíc tahů na útok"; Infinity: re-ready to the target)
+        const turnCap = Math.max(2, Math.floor(pos(o.turnCap, Infinity)));
         // his readiness (rH0, as the round planner): his strength × rH, your loss × rH^0.9; 1 = as before
         const rH = Math.min(100, pos(o.rH0, 100)) / 100;
         const margin = pos(o.margin, 1.2), raids = Math.min(30, Math.round(pos(o.raids, 10)));
@@ -312,12 +341,13 @@
 
         let J = J0, B = pos(o.B, 0), Z = Z0, S = S0 === null ? 100 : S0;
         let pa = pos(o.pa, null), pd = pos(o.pd, null);
-        const need = (i) => {
-            const H100 = hisAt(Z, S), H = H100 * rH, Y = yoursAt(i, pa || 1, pd || 0);
+        // rNow: your readiness at that raid (your strength × readyF)
+        const need = (i, rNow) => {
+            const H100 = hisAt(Z, S), H = H100 * rH, Y = yoursAt(i, pa || 1, pd || 0) * readyF(rNow, target);
             const unit = (J + bW * B) * H / Y, min = margin * unit, cap = CAP_RATIO * J;
             return { H, H100, Y, unit, min, cap };
         };
-        const first = need(1);
+        const first = need(1, r0);
         const startIn = pos(o.start, null);
         const start = Math.max(startIn || 0, first.min);
         const want = n => Math.max(n.min, Math.min(start, n.cap));
@@ -327,7 +357,7 @@
         let cumXp = 0, cumT = 0, cumPlayed = 0, cumLost = 0, cumKilled = 0;
         const rows = [];
         for (let i = 1; i <= raids && J >= 1; i++) {
-            const n = need(i);
+            const n = need(i, r);
             const send = sends ? sends[i - 1] : Math.min(stock, want(n));
             if (!(send > 0)) break;
             const lj = killed(send, J);
@@ -340,12 +370,12 @@
             const share = army > 0 ? send / army : null;
             const rDrop = share !== null ? readyDrop(r, drop, share) : null;
             const rAfter = rDrop === null ? null : readyAfter(rDrop, !whole);
-            const rr = rAfter === null ? null : (whole ? reReady : reReadyFrac)(rAfter, target, dotace);
-            const readyTurns = rr ? rr.turns : 5;
+            const rr = rAfter === null ? null : capReady((whole ? reReady : reReadyFrac)(rAfter, target, dotace), rAfter, turnCap, dotace);
+            const readyTurns = rr ? rr.turns : Math.min(5, turnCap - 2);
             const row = {
                 i, J, B, Z, S, H: n.H, Y: n.Y, unit: n.unit, min: n.min, cap: n.cap, send,
                 strength: send / n.unit, econ: i >= econFrom, lj, lb, lz, la, xp, share, rBefore: r, rDrop, rAfter,
-                readyTurns, atCap: send >= n.cap * 0.999, bank,
+                readyTurns, capped: !!(rr && rr.capped), atCap: send >= n.cap * 0.999, bank,
             };
             // his side after the raid
             J -= lj; B -= lb; Z -= lz; if (S > M.SPOK_FLOOR) S -= M.SPOK * (S - M.SPOK_FLOOR);
@@ -353,7 +383,7 @@
             // turns until the next raid: 2 for the attack (production runs), then re-ready,
             // or longer when the jets for the next raid are not there yet
             const after = stock - la;
-            const nx = need(i + 1);
+            const nx = need(i + 1, rr ? rr.r : r);
             const needNext = sends ? (sends[i] || 0) : (refill ? want(nx) : nx.min);
             const fillTurns = Math.max(0, whole ? Math.ceil((needNext - after) / prod - 1e-9) : (needNext - after) / prod);
             // What the raid costs: the attack and the re-ready, or the turns that
@@ -591,7 +621,7 @@
             genLevel: o.genLevel, econFrom: pos(o.econFrom, Infinity),
             war: pos(o.war, 1), mozek: !!o.mozek, line: !!o.line, rankPen: rankPenalty(o.yourRank, o.hisRank),
             prod: pos(o.prod, 1150), prodM: pos(o.prodM, K.PROD_M), prodT: pos(o.prodT, K.PROD_T),
-            army: null, armyIn: pos(o.army, null), drop: pos(o.drop, 5),
+            army: null, armyIn: pos(o.army, null), drop: pos(o.drop, 5), turnCap: Math.max(2, Math.floor(pos(o.turnCap, Infinity))),
             dotace: ['always', 'never'].includes(o.dotace) ? o.dotace : 'from90', target: pos(o.target, 98),
             // the turn limit in whole turns, as the round is played (at least 1: 0.5 is not "0 turns")
             margin: pos(o.margin, 1.2), cutoff: pos(o.cutoff, 80) / 100, maxTurns: Math.max(1, Math.floor(pos(o.maxTurns, Infinity))),
@@ -629,10 +659,12 @@
     const hisH100 = (c, s) => c.H0 * (1 + c.w + basesEffect(s.Z, c.land, c.gov.zMul)) / c.den
         * (c.S0 === null ? 1 : spokF(s.S, c.gov.spokRate) / c.spok0);
     /* Yours in this raid: Robokracie for noční and nálet; no attack general
-     * from the econFrom-th nálet on (týl and noční keep it). */
+     * from the econFrom-th nálet on (týl and noční keep it); × readyF at your
+     * readiness now (below the target only when "Nejvíc tahů na útok" cut
+     * the re-ready, or the round starts lower). */
     const econAt = (c, s, type) => type === 'A' && s.kA + 1 >= c.econFrom;
     const ourY = (c, s, type) => (type === 'T' ? c.base : c.baseR)
-        * (econAt(c, s, type) ? 1 : generalMul(c.gens, c.genLevel, s.pa || 1, s.pd || 0));
+        * (econAt(c, s, type) ? 1 : generalMul(c.gens, c.genLevel, s.pa || 1, s.pd || 0)) * readyF(s.r, c.target);
     /* His readiness lost in one won týl: 100 → 91, 84, 79, 75, 72, 70, 69, 68. */
     const tylDrop = r => r <= K.DROP.FLOOR ? 0
         : Math.min(K.DROP.CAP, Math.ceil(K.DROP.K * (r - K.DROP.FLOOR) - 1e-9), r - K.DROP.FLOOR);
@@ -682,7 +714,7 @@
         const row = bare ? bareRow('T', send, lost, xp, A) : {
             type: 'T', k, send, rho, ok, unit, min, his: s.T, rH: s.rH, H, H100, Y, kappa,
             kt, drop, lost, D, A, xp,
-            i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
+            i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, capped: false, lossTurns: 0, cost: 0,
             byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.T -= kt; s.rH -= drop; if (s.pd) s.pd -= D;
@@ -722,7 +754,7 @@
         const row = bare ? bareRow('N', send, lost, xp, A) : {
             type: 'N', send, rho: unit > 0 ? send / unit : Infinity, ok: true, unit, min, u, sat, his: s.M, rH: s.rH,
             H, H100, Y, k, kx, kt, kf, kz, km, lost, D, A, xp,
-            i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
+            i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, capped: false, lossTurns: 0, cost: 0,
             byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.X -= kx; s.T -= kt; s.J -= kf; s.Z -= kz; s.M -= km; if (s.pd) s.pd -= D;
@@ -754,7 +786,7 @@
         const row = bare ? bareRow('A', send, lost, xp, A) : {
             type: 'A', k: s.kA + 1, send, rho: send / unit, ok: true, unit, min, cap, his: s.J, hisB: s.B, rH: s.rH,
             H, H100, Y, lj, lb, lz, lost, D, A, xp, atCap: send >= cap * 0.999, econ: econAt(c, s, 'A'),
-            i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, lossTurns: 0, cost: 0,
+            i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, capped: false, lossTurns: 0, cost: 0,
             byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.J -= lj; s.B -= lb; s.Z -= lz; if (s.S > M.SPOK_FLOOR) s.S -= M.SPOK * (s.S - M.SPOK_FLOOR);
@@ -776,13 +808,13 @@
         const t = row.type;
         const prodU = t === 'A' ? c.prod : t === 'T' ? c.prodT : c.prodM;
         const army = s.army > 0 ? s.army : 0;
-        let readyTurns = 5, share = null, rDrop = null, rAfter = null, r = s.r;
+        let readyTurns = Math.min(5, c.turnCap - 2), share = null, rDrop = null, rAfter = null, r = s.r, capped = false;
         if (army) {
             share = row.send / army;
             rDrop = readyDrop(s.r, c.drop, share);
             rAfter = readyAfter(rDrop, !whole);
-            const rr = whole ? reReady(rAfter, c.target, c.dotace) : reReadyFrac(rAfter, c.target, c.dotace);
-            readyTurns = rr.turns; r = rr.r;
+            const rr = capReady(whole ? reReady(rAfter, c.target, c.dotace) : reReadyFrac(rAfter, c.target, c.dotace), rAfter, c.turnCap, c.dotace);
+            readyTurns = rr.turns; r = rr.r; capped = !!rr.capped;
         }
         const lossTurns = row.lost / prodU;
         const lossT = whole ? Math.max(0, Math.ceil(lossTurns - s.bank - 1e-9)) : Math.max(0, lossTurns - s.bank);
@@ -800,7 +832,7 @@
         if (s.pa) s.pa += t === 'A' ? M.PR_JET * (c.prod * cost - row.lost) : M.PR_JET * c.prod * cost - row.A;
         s.xp += row.xp || 0; s.turns += cost; s.raids++;
         if (row === BARE) return row;
-        row.rBefore = rBefore; row.army = army;
+        row.rBefore = rBefore; row.army = army; row.capped = capped;
         row.i = s.raids; row.share = share; row.rDrop = rDrop; row.rAfter = rAfter; row.readyTurns = readyTurns;
         row.lossTurns = lossTurns; row.cost = cost; row.byLoss = lossT > 2 + readyTurns; row.bank = bank;
         row.xpPerTurn = row.xp !== null ? row.xp / cost : null; row.cumXp = s.xp; row.cumT = s.turns;
@@ -1018,7 +1050,7 @@
                 type: 'A', k: r.i, i: r.i, block: 0, send: r.send, rho: r.strength, ok: true, unit: r.unit, min: r.min, cap: r.cap,
                 his: r.J, hisB: r.B, rH: s0.rH, H: r.H, Y: r.Y, lj: r.lj, lb: r.lb, lz: r.lz, lost: r.la, D: null, A: null,
                 xp: r.xp, atCap: r.atCap, econ: r.econ, rBefore: r.rBefore, rDrop: r.rDrop, rAfter: r.rAfter, share: r.share,
-                army: r.share > 0 ? r.send / r.share : 0, readyTurns: r.readyTurns, lossTurns: r.la / c.prod, cost: r.cost,
+                army: r.share > 0 ? r.send / r.share : 0, readyTurns: r.readyTurns, capped: r.capped, lossTurns: r.la / c.prod, cost: r.cost,
                 byLoss: r.byLoss, bank: r.bank / c.prod, xpPerTurn: r.xpPerTurn, cumXp: r.cumXp, cumT: r.cumT,
             }));
             const last = rr[k - 1];
@@ -1768,7 +1800,9 @@
                 return;
             }
             const rows = p.rows, s = rows[p.stop - 1], hasXp = rows[0].xp !== null;
+            const goal = Math.min(100, pos(v.target, 98)), turnCap = Math.max(2, Math.floor(pos(v.turnCap, Infinity)));
             const notes = [];
+            if (turnCap < Infinity && rows.some(r => r.capped)) notes.push(`Každý útok nejvýš ${cz(turnCap)} ${tahu(turnCap)} i s dopřipravením: kde by dopřipravení trvalo déle, další útok jde s nižší připraveností a sílou (sloupec připravenosti: „při … %“).`);
             if (p.roboGenClash) notes.push('Robokracie nemůže mít Nacionalistu ani Osvoboditele (nápověda 6.3).');
             if (!p.readinessKnown) notes.push('Bez velikosti armády počítám dopřipravení vždy 5 tahů.');
             if (p.armyRaised) notes.push(armyText(p.armyRaised, ' v kole níže'));
@@ -1831,9 +1865,11 @@
                 const low = r.send <= r.min * 1.001;
                 const sendNote = [r.econ ? 'bez útočného generála' : '',
                     low && r.min > r.cap ? 'minimum (jeho strop je níž)' : r.atCap ? 'jeho strop' : low ? 'minimum' : ''].filter(Boolean).join(', ');
+                // below the target ("Nejvíc tahů na útok" cut the re-ready, or the round starts lower): the readiness it goes at
+                const lowR = r.rBefore < goal - 0.05 ? `<span class="nalet-sub">při ${cz(r.rBefore)} %:</span> ` : '';
                 const ready = r.share !== null
-                    ? `${cz(r.share * 100)} % → ${cz(r.rDrop)} → ${cz(r.rAfter)} %` : '–';
-                const turns = `${cz(r.cost)} <span class="nalet-sub">(${r.byLoss ? 'náhrada ztrát; ' : ''}2 + ${cz(r.readyTurns)})</span>`;
+                    ? `${lowR}${cz(r.share * 100)} % → ${cz(r.rDrop)} → ${cz(r.rAfter)} %` : '–';
+                const turns = `${cz(r.cost)} <span class="nalet-sub">(${r.byLoss ? 'náhrada ztrát; ' : ''}2 + ${cz(r.readyTurns)}${r.capped ? ', zkrácené dopřipravení' : ''})</span>`;
                 return `<tr class="${late ? 'nalet-late' : ''}${r.econ ? ' nalet-econ' : ''}">`
                     + `<td>${r.i}.</td>`
                     + `<td>${cz(r.J)} / ${cz(r.B)}</td>`
@@ -2501,6 +2537,7 @@
             notes.push(`Když jiný cíl nemáte, můžete pokračovat: další ${TYPE_CZ[m.type]} dá ~${cz(m.next)} XP za tah${tie}${part}`
                 + (m.k > 1 ? `; ${m.part ? 'všech ' + m.k : dalsi(m.k)} celkem ~${cz(m.xp)} XP za ${cz(m.turns)} ${tahu(m.turns)} (${cz(m.rate)} XP za tah)` : '') + '.' + stops);
         }
+        if (c.turnCap < Infinity && run && run.rows.some(r => r.capped)) notes.push(`Každý útok nejvýš ${cz(c.turnCap)} ${tahu(c.turnCap)} i s dopřipravením: kde by dopřipravení trvalo déle, další útok jde s nižší připraveností a sílou („při vaší připravenosti …“ v tabulce).`);
         if (c.maxTurns < Infinity) notes.push(`Jen plány do ${cz(c.maxTurns)} ${tahuDo(c.maxTurns)}.`);
         else if (plan && run.turns > 63) {
             // a long round without a turn limit: the plan counts on playing it all, him not recovering
@@ -2657,9 +2694,10 @@
                     + `ztráty = ${cz(r.lossTurns, 1)} tahu výroby, z toho ${cz(Math.min(r.bank, r.lossTurns), 1)} z dřívější výroby → náhrada ztrát ${cz(rebuild, 1)}`;
                 return `<tr class="${k && r.block !== run.rows[k - 1].block ? 'round-block' : ''}">`
                     + `<td>${r.i}.</td><td>${TYPE_CZ[r.type]}</td>`
-                    + `<td><strong>${cz(r.send)}</strong> <span class="nalet-sub">${Number.isFinite(r.rho) ? cz(r.rho, 2) + '×' : '–'}</span></td>`
+                    + `<td><strong>${cz(r.send)}</strong> <span class="nalet-sub">${Number.isFinite(r.rho) ? cz(r.rho, 2) + '×' : '–'}`
+                    + `${r.rBefore < Math.min(100, c.target) - 0.05 ? `, při vaší připravenosti ${cz(r.rBefore)} %` : ''}</span></td>`
                     + `<td>${his(r)}</td><td>${kill(r)}</td><td>${units(r.lost, r.type)}</td><td>${cz(r.xp)}</td>`
-                    + `<td title="${ready}">${cz(r.cost)} <span class="nalet-sub">(2 + ${cz(r.readyTurns)} | ${cz(rebuild, 1)}${r.byLoss ? ', náhrada ztrát' : ''})</span></td>`
+                    + `<td title="${ready}">${cz(r.cost)} <span class="nalet-sub">(2 + ${cz(r.readyTurns)}${r.capped ? ' zkrácené' : ''} | ${cz(rebuild, 1)}${r.byLoss ? ', náhrada ztrát' : ''})</span></td>`
                     + `<td><strong>${cz(r.xpPerTurn)}</strong></td><td>${cz(r.cumXp)}</td><td>${cz(r.cumT)}</td><td>${cz(r.cumXp / r.cumT)}</td></tr>`;
             }).join('');
             runTable = `<h3 class="nalet-h">Kolo v celých tazích</h3>`

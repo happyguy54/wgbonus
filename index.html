@@ -193,7 +193,8 @@ Výzkum vesmíru 	16696
             <tr><td class="rname l"><label for="pl_army">Vaše armáda celkem (jednotek)</label><div class="plan-hint">všechny vaše jednotky, které teď máte, i s bunkry; každá počítá 1. Připravenost klesá podle podílu poslaných z celé armády: z větší armády je stejný útok menší podíl. Když jsou stíhačky, mechové a tanky z kola níže dohromady víc, počítám s jejich součtem.</div></td><td class="rdata r"><input id="pl_army" name="army" type="number" step="1" value="210000" class="formula-input"></td></tr>
             <tr><td class="rname l"><label for="pl_drop">Pokles připravenosti na 10 % armády (body)</label><div class="plan-hint">o kolik připravenost klesne hned útokem, ještě před jeho 2 tahy, na každých 10 % armády, které pošlete (každá jednotka 1, bunkry taky). Ty 2 tahy útoku ji už vracejí podle pásma: 80 % viděných po náletu s ~52 % armády = 74 % + 3 + 3, tedy ~5 (8. 12.: 75 % + 3 + 3 po ~49 %). Spočítáte: (100 − (viděná po útoku − co vrátily 2 tahy)) ÷ (podíl poslaných × 10). S celou armádou klesá méně, než by odpovídalo (dobyvačný celou armádou: 68 %, ne 50 %) – nad ~60 % armády plán pokles přeceňuje</div></td><td class="rdata r"><input id="pl_drop" name="drop" type="number" step="any" value="5" class="formula-input"></td></tr>
             <tr><td class="rname l"><label for="pl_dotace">Dotace připravenosti (+2 za tah)</label><div class="plan-hint">pasivně za tah: 90–99 % +1, 80–89 % +2, 70–79 % +3, 60–69 % +3 (viděno 68 → 71 %), níž +4 a +5 (nápověda: 1–6 %)</div></td><td class="rdata r"><select id="pl_dotace" name="dotace" class="formula-input"><option value="from90" selected>od 90 %</option><option value="always">vždy</option><option value="never">nikdy</option></select></td></tr>
-            <tr><td class="rname l"><label for="pl_target">Útočit od připravenosti (%)</label></td><td class="rdata r"><input id="pl_target" name="target" type="number" step="any" value="98" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_target">Útočit od připravenosti (%)</label><div class="plan-hint">váš bonus výše platí při této připravenosti; útok při nižší (první útok kola, nebo když „Nejvíc tahů na útok“ zkrátí dopřipravení) má sílu × připravenost ÷ tato</div></td><td class="rdata r"><input id="pl_target" name="target" type="number" step="any" value="98" class="formula-input"></td></tr>
+            <tr><td class="rname l"><label for="pl_turnCap">Nejvíc tahů na útok</label><div class="plan-hint">jeden útok i s dopřipravením (2 tahy útoku + dopřipravení), v náletu i v kole níže; prázdné = vždy dopřipravit na „Útočit od připravenosti“. Když by dopřipravení trvalo déle, útok skončí po tolika tazích a další jde s připraveností, kterou mezitím získáte (s nižší silou). Když náhrada ztrát potřebuje víc tahů, útok trvá déle.</div></td><td class="rdata r"><input id="pl_turnCap" name="turnCap" type="number" step="1" min="2" value="" class="formula-input" placeholder="neomezeno"></td></tr>
             <tr><td class="rname l"><label for="pl_r0">Připravenost před 1. útokem (%)</label></td><td class="rdata r"><input id="pl_r0" name="r0" type="number" step="any" value="100" class="formula-input"></td></tr>
         </table>
         <table class="vis_tbl">
@@ -251,7 +252,7 @@ Výzkum vesmíru 	16696
         </table>
         <table class="vis_tbl">
             <tr><th colspan="2">Plán</th></tr>
-            <tr><td class="rname l"><label for="rd_maxTurns">Nejvíc tahů na kolo</label><div class="plan-hint">prázdné = bez omezení</div></td><td class="rdata r"><input id="rd_maxTurns" name="maxTurns" type="number" step="1" value="" class="formula-input plan-wide" min="1" placeholder="neomezeno"></td></tr>
+            <tr><td class="rname l"><label for="rd_maxTurns">Nejvíc tahů na celé kolo</label><div class="plan-hint">součet tahů všech útoků kola (týly, noční i nálety dohromady); prázdné = bez omezení. Tahy jednoho útoku omezí „Nejvíc tahů na útok“ výše.</div></td><td class="rdata r"><input id="rd_maxTurns" name="maxTurns" type="number" step="1" value="" class="formula-input plan-wide" min="1" placeholder="neomezeno"></td></tr>
         </table>
     </div>
     </form>
@@ -263,6 +264,6 @@ Výzkum vesmíru 	16696
 <script src="attacks.js?v=202612091900"></script>
 <script src="formula-ui.js?v=202612111200"></script>
 <script src="attacks-ui.js?v=202612091900"></script>
-<script src="page.js?v=202612111200"></script>
+<script src="page.js?v=202612111500"></script>
 </body>
 </html>

@@ -2024,10 +2024,11 @@ section('tenth round: why the nálet row is not the planner\'s raids');
 {
     // nothing pays (laťka 100 %) and the planner's raids net 5,8 turns' worth below the nálet row: rule (a), not "nothing pays"
     const R = W.planCombined(RX.none), t = text(html(RX.none));
-    // (9.12, the attack's 2 turns re-readying: 8,2 turns' worth, 16 476 XP; the noční XP × 0,875 raised the bar: 8,0, 13 669 XP;
-    // 8.12 refit: 7,8, 12 945; before it 5,8, 9 648)
-    ok('nothing pays, the planner\'s raids 8,2 turns\' worth below: "o 16 476 XP (8,2 tahu při laťce) víc", not "laťku kola nedají ani ony"', R.np.reason === 'tol'
-        && npLine(t).includes('Samotné nálety tu proto jsou 1× nálet (2,0× jeho síly): ~4 265 XP za 5 tahů, zisk −5 763, o 16 476 XP (8,2 tahu při laťce) víc.') && !t.includes('laťku kola nedají ani ony'), npLine(t));
+    // (11.12, your strength × readiness ÷ the target: this input starts at 90 % with the target 100 %, so its first raid is 0,9 as
+    // strong: 9,3 turns' worth, 18 743 XP; 9.12, the attack's 2 turns re-readying: 8,2, 16 476 XP; the noční XP × 0,875 raised the
+    // bar: 8,0, 13 669 XP; 8.12 refit: 7,8, 12 945; before it 5,8, 9 648)
+    ok('nothing pays, the planner\'s raids 9,3 turns\' worth below: "o 18 743 XP (9,3 tahu při laťce) víc", not "laťku kola nedají ani ony"', R.np.reason === 'tol'
+        && npLine(t).includes('Samotné nálety tu proto jsou 1× nálet (1,4× jeho síly): ~3 466 XP za 5 tahů, zisk −6 559, o 18 743 XP (9,3 tahu při laťce) víc.') && !t.includes('laťku kola nedají ani ony'), npLine(t));
     // the row: the fewest turns within a tenth of a turn's worth of the best nálet alone, so it may net under 1,5 turns' worth
     // above the planner's raids (the recheck: "o 1 662 XP (1,4 tahu při laťce) víc"); the rule measures from the best
     const q = R.np.same, lam = R.lambda;
@@ -2193,6 +2194,35 @@ section('ninth round: the page waits at most ~1,5 s on any input');
     ok('…and the checkbox plans that setting: the plan the second search shows', planStr(Roff.plan) === planStr(R0.bankAlt.plan) && Roff.run.xp === R0.bankAlt.run.xp);
     ok('K.BUDGET_MS: 1 200 ms (the page waits while it plans)', budget === 1200 && P.K.BUDGET_MS === 1200);
 }
+}
+
+section('Nejvíc tahů na útok (11.12): the re-ready cut to the cap, the next attack at the readiness it reached');
+{
+    // the user's target #193 McDavko (spy report and Bonus tab, 11.12), 19 000 tanks, 70 000 mechs
+    const MCD = { J: 158, B: 131, Z: 1105, land: 7724, S: 84.59, T: 16534, M: 65910, X: 309588, pd: 754659, hisPct: 206.1, w: 15.64, hisRank: 8,
+        vlada: 'Diktatura', vlast: 6, fortified: true, po: false, rH0: 100, yourPct: 122.3, robo: true, strateg: true, genLevel: 9, pa: 1095000,
+        yourRank: 12, mozek: true, line: true, war: 1.1, prod: 1150, army: 107147, drop: 5, dotace: 'from90', target: 98, r0: 100, margin: 1.2,
+        cutoff: 80, myJ: 0, myM: 70000, myT: 19000 };
+    const free = P.planCombined(MCD), cap = P.planCombined(Object.assign({}, MCD, { turnCap: 5 })), rows = cap.run.rows;
+    ok('without the cap a noční takes more than 5 turns (its re-ready)', free.run.rows.some(r => r.type === 'N' && r.cost > 5), free.run.rows.map(r => r.type + r.cost).join(' '));
+    ok('turnCap 5: no attack over 5 turns, unless rebuilding its losses takes longer', rows.every(r => r.cost <= 5 || r.byLoss), rows.map(r => r.type + r.cost).join(' '));
+    ok('…a cut re-ready is marked, and the attack after it starts below the target', rows.some((r, k) => r.capped && rows[k + 1] && rows[k + 1].rBefore < 98 - 1e-9));
+    const k = rows.findIndex((r, i) => r.capped && r.rBefore >= 98 && rows[i + 1] && rows[i + 1].type === r.type && rows[i + 1].rBefore < 98);
+    ok('…and is that much weaker: your strength × its readiness ÷ 98', k >= 0 && Math.abs(rows[k + 1].Y / rows[k].Y - rows[k + 1].rBefore / 98) < 1e-9,
+        k >= 0 ? `${rows[k + 1].Y / rows[k].Y} vs ${rows[k + 1].rBefore / 98}` : 'none');
+    const same = (a, b) => a.run.xp === b.run.xp && a.run.turns === b.run.turns;
+    ok('an empty field or a cap no attack reaches plans as before', same(P.planCombined(Object.assign({}, MCD, { turnCap: '' })), free)
+        && same(P.planCombined(Object.assign({}, MCD, { turnCap: 200 })), free));
+    // the nálet planner: the same cut, and the round's count of its raids is still its own
+    const g = P.planRound(Object.assign({}, GHOST, { turnCap: 4, whole: true })), gr = g.rows;
+    ok('nálet planner, turnCap 4: no raid over 4 turns unless loss-bound, cut ones marked, the next below 98 %',
+        gr.every(r => r.cost <= 4 || r.byLoss) && gr.some((r, i) => r.capped && gr[i + 1] && gr[i + 1].rBefore < 98), gr.map(r => r.cost + '@' + Math.round(r.rBefore)).join(' '));
+    const gk = gr.findIndex((r, i) => r.capped && gr[i + 1] && !gr[i + 1].econ && !r.econ && r.rBefore >= 98 && gr[i + 1].rBefore < 98);
+    ok('…its next raid × readiness ÷ 98 as strong', gk >= 0 && Math.abs(gr[gk + 1].Y / gr[gk].Y - gr[gk + 1].rBefore / 98) < 1e-9);
+    const R = P.planCombined(Object.assign({}, GHOST, { turnCap: 5 }));
+    ok('…and the round counts its raids as it does (one accounting, as without the cap)', R.np && R.np.own && R.np.same
+        && Math.abs(R.np.own.xp - R.np.same.xp) < 1e-6 && R.np.own.turns === R.np.same.turns,
+        R.np && R.np.own && R.np.same ? `${R.np.own.xp}/${R.np.own.turns} vs ${R.np.same.xp}/${R.np.same.turns}` : 'no np');
 }
 
 process.exit(done() ? 1 : 0);
