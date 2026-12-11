@@ -74,6 +74,12 @@ section('sila_zbrani_effect: the user\'s readings (11.12), rounded to whole %');
     eq('Fundamentalismus + Androidi max 34 %', f(1e7, 10000, 'Fundamentalismus', true), 34);
     eq('Diktatura without Androidi max 40 %', f(1e7, 10000, 'Diktatura', false), 40);
     eq('no land: 0', sandbox.calculateSilaZbraniEffect(5000, 0, 'Diktatura', true), 0);
+    // the user's own Bonus page (11.12): Robokracie (so Androidi), 58 281 tech on 12 018 km → +45 %; 544 bases → +7,8 %;
+    // experience +34,6 %, readiness 96 % → total +96,9 %
+    const sz = sandbox.calculateSilaZbraniEffect(58281, 12018, 'Robokracie', true), zk = sandbox.calculateZakladnyEffect(544, 12018, 'Robokracie', 0);
+    eq('the user\'s page: síla zbraní +45 %', Math.round(sz), 45);
+    eq('…bases +7,8 %', Number(Number(zk).toFixed(1)), 7.8);
+    eq('…total +96,9 %', Number(Number(sandbox.calculateFinalBonus(sz, zk, 34.6, 0, 96)).toFixed(1)), 96.9);
 }
 
 section('zakladny_effect: the user\'s readings (11.12), 10 000 km, rounded to whole %');

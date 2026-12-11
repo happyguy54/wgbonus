@@ -89,14 +89,16 @@ function createEditableInputs(budovy, spokojenost, vlada, technologie = [], rozl
     pokroky.bezpecaky = false;
     pokroky.protiletecka = false;
     pokroky.plazmy = false;
-    pokroky.androidi = false;   // +10 % maximum of every technology (Síla zbraní's too)
+    // +10 % maximum of every technology (Síla zbraní's too); Robokracie always has it (help: it
+    // needs over 50 % androids, which Androidi allow), so ticked there
+    pokroky.androidi = vlada === 'Robokracie';
     const silaZbrani = technologie.find(t => t.name === 'Síla zbraní')?.value || 0;
 
     // Default values grouped into categories
     const defaultValues = {
         silaArmady: {
             pripravenost: 100,
-            silaZbraniEffect: calculateSilaZbraniEffect(silaZbrani, rozloha, vlada, false),
+            silaZbraniEffect: calculateSilaZbraniEffect(silaZbrani, rozloha, vlada, vlada === 'Robokracie'),
             vojenskeZakladny: budovy.find(b => b.name === 'Vojenské základny')?.value || 0,
             zkusenostiEffect: 25,
             spokojenost: spokojenost,
@@ -481,8 +483,8 @@ function appendBonusAndAttackDefenseTables(container, technologie, budovy, spoko
     pub('zkusenosti_effect', 'Zkušenosti efekt %', zkusenostiEffect);
     pub('plazmy', 'Plazmy', plazmy);
 
-    pub('androidi', 'Androidi (pokrok)', 0);
-    const silaZbraniEffect = calculateSilaZbraniEffect(silaZbrani, rozloha, vlada, false);
+    pub('androidi', 'Androidi (pokrok)', vlada === 'Robokracie' ? 1 : 0);
+    const silaZbraniEffect = calculateSilaZbraniEffect(silaZbrani, rozloha, vlada, vlada === 'Robokracie');
     pub('sila_zbrani_effect', 'Síla zbraní efekt %', silaZbraniEffect);
 
     const zakladnyEffect = calculateZakladnyEffect(vojenskeZakladny, rozloha, vlada, plazmy);
