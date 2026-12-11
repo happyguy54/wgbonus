@@ -2788,6 +2788,29 @@ input.plot-x {
 .poznatky .plan-grid input[type="number"] { width: 90px; }
 .poznatky .plan-grid select { width: 110px; }
 .poznatky .plan-hint { font-size: 10px; color: #a08a70; line-height: 1.3; }
+/* Input hints: hidden, shown as a tooltip while the mouse is over the name */
+.poznatky .plan-grid td.rname { position: relative; }
+.poznatky .plan-grid td.rname > label:has(+ .plan-hint) {
+	cursor: help;
+	border-bottom: 1px dotted #a08a70;
+}
+.poznatky .plan-grid td.rname > .plan-hint {
+	display: none;
+	position: absolute;
+	left: 5px;
+	top: 100%;
+	z-index: 20;
+	width: max-content;
+	max-width: min(320px, 90vw);
+	padding: 6px 8px;
+	font-size: 11px;
+	color: #FFDCB8;
+	background: #1c140c;
+	border: 1px solid #a08a70;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+	pointer-events: none;
+}
+.poznatky .plan-grid td.rname > label:hover + .plan-hint { display: block; }
 .poznatky .nalet-verdict { margin: 10px 0 6px 0; font-size: 13px; color: #FFF; line-height: 1.5; }
 .poznatky .nalet-verdict strong { color: #FF8000; }
 .poznatky .nalet-warn { color: #ff6b5b; font-weight: bold; margin: 4px 0; }
