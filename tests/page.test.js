@@ -2220,6 +2220,16 @@ section('Nejvíc tahů na útok (11.12): the re-ready cut to the cap, the next a
     const gk = gr.findIndex((r, i) => r.capped && gr[i + 1] && !gr[i + 1].econ && !r.econ && r.rBefore >= 98 && gr[i + 1].rBefore < 98);
     ok('…its next raid × readiness ÷ 98 as strong', gk >= 0 && Math.abs(gr[gk + 1].Y / gr[gk].Y - gr[gk + 1].rBefore / 98) < 1e-9);
     const R = P.planCombined(Object.assign({}, GHOST, { turnCap: 5 }));
+    // the turns back to the target after the last attack count in every total (the user, 11.12: a 3-turn cap, 1 týl + 1 noční,
+    // looked best at 1 076 XP per turn only because the noční's re-ready, from ~71 % to 98 %, was counted nowhere)
+    const c3 = P.planCombined(Object.assign({}, MCD, { turnCap: 3 })), r3 = c3.run.rows, e3 = r3[r3.length - 1];
+    const costs = r3.reduce((a, r) => a + r.cost, 0);
+    ok('turnCap 3: the plan\'s total = its attacks\' turns + the re-ready after the last one, back to 98 %', e3.debt > 0 && e3.rEnd < 98
+        && Math.abs(c3.run.turns - (costs + e3.debt)) < 1e-9 && e3.cumT === c3.run.turns, `${costs} + ${e3.debt} vs ${c3.run.turns}`);
+    ok('…and an uncapped plan has none (every attack re-readies)', free.run.rows.every(r => r.debt === 0));
+    const gs = g.rows;
+    ok('…the nálet planner too: a raid\'s total = the costs so far + its debt', gs.every((r, i) => Math.abs(r.cumT - (gs.slice(0, i + 1).reduce((a, x) => a + x.cost, 0) + r.debt)) < 1e-9)
+        && gs.some(r => r.debt > 0));
     ok('…and the round counts its raids as it does (one accounting, as without the cap)', R.np && R.np.own && R.np.same
         && Math.abs(R.np.own.xp - R.np.same.xp) < 1e-6 && R.np.own.turns === R.np.same.turns,
         R.np && R.np.own && R.np.same ? `${R.np.own.xp}/${R.np.own.turns} vs ${R.np.same.xp}/${R.np.same.turns}` : 'no np');

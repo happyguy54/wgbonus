@@ -205,6 +205,14 @@
         const t = Math.max(0, cap - 2);
         return { turns: t, r: readyIn(rAfter, t, dotace), capped: true };
     }
+    /* The turns back to the target from readiness r after a plan's last
+     * attack (0 at or above it). With "Nejvíc tahů na útok" a plan can end
+     * below the target; its total counts these turns, as every re-ready
+     * within it is counted (the user, 11.12: a 3-turn cap looked best only
+     * because the last re-ready was not counted). */
+    function debtTurns(r, target, dotace, whole) {
+        return r < Math.min(100, target) ? (whole ? reReady : reReadyFrac)(r, target, dotace).turns : 0;
+    }
     /* Your strength at readiness r. The bonus you enter is the one at the
      * readiness you attack from ("Útočit od připravenosti"); below it the
      * strength is × r ÷ that readiness (help 6.2.4: readiness takes up to
@@ -412,10 +420,12 @@
             }
             if (pa) pa += M.PR_JET * (prod * T - la);
             cumXp += xp || 0; cumT += cost; cumPlayed += T; cumLost += la; cumKilled += lj;
+            // stopping after this raid: its total also counts the turns back to the target (debtTurns; 0 without the cap)
+            const debt = turnCap < Infinity && rr ? debtTurns(r, target, dotace, whole) : 0;
             Object.assign(row, {
                 fillTurns, T, cost, byLoss: lossT > 2 + readyTurns, stockAfter: stock,
                 xpPerJet: xp !== null ? xp / la : null, xpPerTurn: xp !== null ? xp / cost : null,
-                cumXp, cumT, cumPlayed, cumLost, cumKilled, cumRate: xp !== null ? cumXp / cumT : null,
+                rEnd: r, debt, cumXp, cumT: cumT + debt, cumPlayed, cumLost, cumKilled, cumRate: xp !== null ? cumXp / (cumT + debt) : null,
             });
             rows.push(row);
         }
@@ -645,14 +655,14 @@
             rH: Math.min(100, pos(o.rH0, 100)), pd: pos(o.pd, 0), pa: pos(o.pa, 0),
             r: Math.min(100, pos(o.r0, 100)), army: c.army || 0,
             bank: 0, xp: 0, turns: 0, raids: 0, kT: 0, kA: 0, start: 0, held: 0,
-            lostJ: 0, lostM: 0, lostT: 0, fails: 0,
+            lostJ: 0, lostM: 0, lostT: 0, fails: 0, debt: 0,
         };
         return { c, s };
     }
     const cloneState = s => ({
         J: s.J, B: s.B, Z: s.Z, S: s.S, T: s.T, M: s.M, X: s.X, rH: s.rH, pd: s.pd, pa: s.pa,
         r: s.r, army: s.army, bank: s.bank, xp: s.xp, turns: s.turns, raids: s.raids, kT: s.kT, kA: s.kA, start: s.start, held: s.held,
-        lostJ: s.lostJ, lostM: s.lostM, lostT: s.lostT, fails: s.fails,
+        lostJ: s.lostJ, lostM: s.lostM, lostT: s.lostT, fails: s.fails, debt: s.debt,
     });
 
     /* His multiplier at readiness 100, at his current bases and spokojenost. */
@@ -715,7 +725,7 @@
             type: 'T', k, send, rho, ok, unit, min, his: s.T, rH: s.rH, H, H100, Y, kappa,
             kt, drop, lost, D, A, xp,
             i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, capped: false, lossTurns: 0, cost: 0,
-            byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
+            byLoss: false, bank: 0, xpPerTurn: null, rEnd: 0, debt: 0, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.T -= kt; s.rH -= drop; if (s.pd) s.pd -= D;
         s.kT = k; s.lostT += lost; if (!ok) s.fails++;
@@ -755,7 +765,7 @@
             type: 'N', send, rho: unit > 0 ? send / unit : Infinity, ok: true, unit, min, u, sat, his: s.M, rH: s.rH,
             H, H100, Y, k, kx, kt, kf, kz, km, lost, D, A, xp,
             i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, capped: false, lossTurns: 0, cost: 0,
-            byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
+            byLoss: false, bank: 0, xpPerTurn: null, rEnd: 0, debt: 0, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.X -= kx; s.T -= kt; s.J -= kf; s.Z -= kz; s.M -= km; if (s.pd) s.pd -= D;
         s.lostM += lost;
@@ -787,7 +797,7 @@
             type: 'A', k: s.kA + 1, send, rho: send / unit, ok: true, unit, min, cap, his: s.J, hisB: s.B, rH: s.rH,
             H, H100, Y, lj, lb, lz, lost, D, A, xp, atCap: send >= cap * 0.999, econ: econAt(c, s, 'A'),
             i: 0, block: 0, rBefore: 0, rDrop: null, rAfter: null, share: null, army: 0, readyTurns: 0, capped: false, lossTurns: 0, cost: 0,
-            byLoss: false, bank: 0, xpPerTurn: null, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
+            byLoss: false, bank: 0, xpPerTurn: null, rEnd: 0, debt: 0, cumXp: 0, cumT: 0,   // set by raidTurns (one object shape)
         };
         s.J -= lj; s.B -= lb; s.Z -= lz; if (s.S > M.SPOK_FLOOR) s.S -= M.SPOK * (s.S - M.SPOK_FLOOR);
         if (s.pd) s.pd -= D;
@@ -829,13 +839,16 @@
         }
         const rBefore = s.r;
         s.r = r;
+        // the turns back to the target if the plan stops here (debtTurns; 0 without the cap)
+        s.debt = c.turnCap < Infinity && army ? debtTurns(r, c.target, c.dotace, whole) : 0;
         if (s.pa) s.pa += t === 'A' ? M.PR_JET * (c.prod * cost - row.lost) : M.PR_JET * c.prod * cost - row.A;
         s.xp += row.xp || 0; s.turns += cost; s.raids++;
         if (row === BARE) return row;
         row.rBefore = rBefore; row.army = army; row.capped = capped;
         row.i = s.raids; row.share = share; row.rDrop = rDrop; row.rAfter = rAfter; row.readyTurns = readyTurns;
         row.lossTurns = lossTurns; row.cost = cost; row.byLoss = lossT > 2 + readyTurns; row.bank = bank;
-        row.xpPerTurn = row.xp !== null ? row.xp / cost : null; row.cumXp = s.xp; row.cumT = s.turns;
+        row.xpPerTurn = row.xp !== null ? row.xp / cost : null; row.cumXp = s.xp; row.cumT = s.turns + s.debt;
+        row.rEnd = r; row.debt = s.debt;
         return row;
     }
 
@@ -864,7 +877,8 @@
                 row.block = bi; rows.push(row);
             }
         });
-        return { rows, end: s, xp: s.xp, turns: s.turns, raids: s.raids, rate: s.turns > 0 ? s.xp / s.turns : 0 };
+        const turns = s.turns + s.debt;
+        return { rows, end: s, xp: s.xp, turns, raids: s.raids, rate: turns > 0 ? s.xp / turns : 0, debt: s.debt };
     }
 
     /* Every plan: blocks of distinct types, any order, every policy and every
@@ -991,7 +1005,8 @@
                         if (s.turns > c.maxTurns + 1e-9) break;
                         used[t] = true;
                         const cd = code + mult * (tc + n);
-                        P.push(s.xp, s.turns, s.raids, f2, cd);
+                        // its total with the turns back to the target (s.debt, with the cap only)
+                        if (s.turns + s.debt <= c.maxTurns + 1e-9) P.push(s.xp, s.turns + s.debt, s.raids, f2, cd);
                         if (!last) grow(s, f2, cd, mult * 2048);
                     }
                 }
@@ -1039,7 +1054,7 @@
         const R = nb.run.rows;
         const out = { n, maxSend: Math.max(R[0].send, ...rows.map(r => r.send)), pi: Math.max(0, pols.A.indexOf(ratio)),
             why: null, own: null, same: null, step: null,
-            ownAt: j => ({ xp: R[j - 1].cumXp, turns: R[j - 1].cumT, gap: j > 1 ? R[j - 2].cumPlayed - R[j - 2].cumT : 0 }) };
+            ownAt: j => ({ xp: R[j - 1].cumXp, turns: R[j - 1].cumT, gap: j > 1 ? R[j - 2].cumPlayed - (R[j - 2].cumT - (R[j - 2].debt || 0)) : 0 }) };
         if (out.maxSend > c.myJ + 1e-6) { out.why = 'myJ'; return out; }
         if (n === 0) { out.why = 'zero'; return out; }
         let k = n;
@@ -1051,7 +1066,7 @@
                 his: r.J, hisB: r.B, rH: s0.rH, H: r.H, Y: r.Y, lj: r.lj, lb: r.lb, lz: r.lz, lost: r.la, D: null, A: null,
                 xp: r.xp, atCap: r.atCap, econ: r.econ, rBefore: r.rBefore, rDrop: r.rDrop, rAfter: r.rAfter, share: r.share,
                 army: r.share > 0 ? r.send / r.share : 0, readyTurns: r.readyTurns, capped: r.capped, lossTurns: r.la / c.prod, cost: r.cost,
-                byLoss: r.byLoss, bank: r.bank / c.prod, xpPerTurn: r.xpPerTurn, cumXp: r.cumXp, cumT: r.cumT,
+                byLoss: r.byLoss, bank: r.bank / c.prod, xpPerTurn: r.xpPerTurn, rEnd: r.rEnd, debt: r.debt, cumXp: r.cumXp, cumT: r.cumT,
             }));
             const last = rr[k - 1];
             out.own = { n: k, cut: k < n, xp: last.cumXp, turns: last.cumT, run: { rows: rr, xp: last.cumXp, turns: last.cumT, raids: k, rate: last.cumXp / last.cumT } };
@@ -1802,7 +1817,8 @@
             const rows = p.rows, s = rows[p.stop - 1], hasXp = rows[0].xp !== null;
             const goal = Math.min(100, pos(v.target, 98)), turnCap = Math.max(2, Math.floor(pos(v.turnCap, Infinity)));
             const notes = [];
-            if (turnCap < Infinity && rows.some(r => r.capped)) notes.push(`Každý útok nejvýš ${cz(turnCap)} ${tahu(turnCap)} i s dopřipravením: kde by dopřipravení trvalo déle, další útok jde s nižší připraveností a sílou (sloupec připravenosti: „při … %“).`);
+            if (turnCap < Infinity && rows.some(r => r.capped)) notes.push(`Každý útok nejvýš ${cz(turnCap)} ${tahu(turnCap)} i s dopřipravením: kde by dopřipravení trvalo déle, další útok jde s nižší připraveností a sílou (sloupec připravenosti: „při … %“).`
+                + (s && s.debt > 0 ? ` Celkové tahy počítají i dopřipravení po posledním útoku z ${cz(s.rEnd)} na ${cz(goal)} %: ${cz(s.debt)} ${tahu(s.debt)} (jako každé dopřipravení v kole).` : ''));
             if (p.roboGenClash) notes.push('Robokracie nemůže mít Nacionalistu ani Osvoboditele (nápověda 6.3).');
             if (!p.readinessKnown) notes.push('Bez velikosti armády počítám dopřipravení vždy 5 tahů.');
             if (p.armyRaised) notes.push(armyText(p.armyRaised, ' v kole níže'));
@@ -2537,7 +2553,11 @@
             notes.push(`Když jiný cíl nemáte, můžete pokračovat: další ${TYPE_CZ[m.type]} dá ~${cz(m.next)} XP za tah${tie}${part}`
                 + (m.k > 1 ? `; ${m.part ? 'všech ' + m.k : dalsi(m.k)} celkem ~${cz(m.xp)} XP za ${cz(m.turns)} ${tahu(m.turns)} (${cz(m.rate)} XP za tah)` : '') + '.' + stops);
         }
-        if (c.turnCap < Infinity && run && run.rows.some(r => r.capped)) notes.push(`Každý útok nejvýš ${cz(c.turnCap)} ${tahu(c.turnCap)} i s dopřipravením: kde by dopřipravení trvalo déle, další útok jde s nižší připraveností a sílou („při vaší připravenosti …“ v tabulce).`);
+        if (c.turnCap < Infinity && run && run.rows.some(r => r.capped)) {
+            const end = run.rows[run.rows.length - 1];
+            notes.push(`Každý útok nejvýš ${cz(c.turnCap)} ${tahu(c.turnCap)} i s dopřipravením: kde by dopřipravení trvalo déle, další útok jde s nižší připraveností a sílou („při vaší připravenosti …“ v tabulce).`
+                + (end.debt > 0 ? ` Součet kola počítá i dopřipravení po posledním útoku z ${cz(end.rEnd)} na ${cz(Math.min(100, c.target))} %: ${cz(end.debt)} ${tahu(end.debt)} (jako každé dopřipravení v kole; „Celkem tahů“ v tabulce ho u každého řádku obsahuje).` : ''));
+        }
         if (c.maxTurns < Infinity) notes.push(`Jen plány do ${cz(c.maxTurns)} ${tahuDo(c.maxTurns)}.`);
         else if (plan && run.turns > 63) {
             // a long round without a turn limit: the plan counts on playing it all, him not recovering
