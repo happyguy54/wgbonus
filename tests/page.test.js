@@ -743,6 +743,12 @@ section('combined: the page\'s output (#roundOut) in a browser sandbox');
     ok('no jets of his: no nálet', text(html(Object.assign({}, ROUND, { J: 0 }))).includes('nálet nejde: nemá žádné stíhačky'));
     ok('at most 30 turns: noted', text(html(Object.assign({}, ROUND, { maxTurns: 30 }))).includes('Jen plány do 30 tahů'));
     ok('no bonuses: asks for them', text(W.roundHtml(W.planCombined(Object.assign({}, ROUND, { hisPct: '' })), {}, false)).includes('Vyplňte jeho taktickou obranu'));
+    // the rank rule is said (14.12: McDavko's rank 8 left in the form for ghost's 12 cut every raid by 20 % unseen)
+    const r8 = text(html(Object.assign({}, ROUND, { yourRank: 13, hisRank: 8 })));
+    ok('rank 13 on 8: the −20 % is said (short: the nálet planner above says it in full)', r8.includes('Hodnostní postih −20 % XP jako v plánovači náletu výše (vaše hodnost 13, jeho 8)'), r8.slice(0, 300));
+    ok('rank 13 on 10: −10 %, in full without his jets', text(html(Object.assign({}, ROUND, { J: 0, yourRank: 13, hisRank: 10 })))
+        .includes('Hodnostní postih −10 % XP: vaše hodnost 13, jeho 10 (útok o 2 a více hodností níž'));
+    ok('rank 13 on 12: no rank note', !text(html(Object.assign({}, ROUND, { yourRank: 13, hisRank: 12 }))).includes('Hodnostní postih'));
     // the review's wording
     const at68 = text(html(Object.assign({}, GHOST, { rH0: 68, myT: 30000, T: 5000, M: 189663, X: 125846, myJ: '' })));
     ok('his readiness 68 %: the týl check goes by XP, not by a drop of 0', at68.includes('neklesá ani po výhře') && !at68.includes('klesnout o 0'));
@@ -1022,6 +1028,9 @@ section('combined: the round form in a fake page (re-render, "Jak se to počít�
     round.elements.myT.value = '31000'; round.fire('input'); flush();
     round.fire('change'); flush();                         // leaving the field: the same inputs
     eq('"change" after "input" with the same inputs: one render, not two', ro.renders - n, 1);
+    ok('nálet planner: no rank note at 12 on 12', !nodes.planOut.innerHTML.includes('Hodnostní postih'));
+    plan.elements.yourRank.value = '13'; plan.elements.hisRank.value = '8'; plan.fire('input'); flush();
+    ok('nálet planner: rank 13 on 8 says the −20 % in full', nodes.planOut.innerHTML.includes('Hodnostní postih −20 % XP: vaše hodnost 13, jeho 8'), nodes.planOut.innerHTML.slice(0, 300));
 }
 }
 

@@ -1825,6 +1825,7 @@
             if (p.rH < 100) notes.push(`Jeho připravenost ${czr(p.rH)} %: jeho bonus ${czPct1(Math.round((p.first.H100 - 1) * 1000) / 10)} při 100 % je teď ${czPct1(Math.round((p.first.H - 1) * 1000) / 10)}; `
                 + `vaše ztráty × ${cz(Math.pow(p.rH / 100, K.NAL.RH_EXP), 2)} (odhad z jediného případu, #152 4. 12.).`);
             if (!hasXp) notes.push('Bez obou prestiží nespočítám XP.');
+            else if (rankText(v)) notes.push(rankText(v));
             const ratio = q => `${cz(q.start / q.first.unit, 2)}× jeho síly`;
             const size = q => `<strong>${cz(q.start)}</strong> stíhaček (${ratio(q)})`;
             const rec = b.sweep[b.bestIdx], nr = b.near;
@@ -2046,6 +2047,16 @@
     /* a real minus: −2 135; signed after rounding, so never "−0" (the recheck: "−0 za tah") */
     const czm = (v, d) => { const t = cz(Math.abs(v), d); return (v < 0 && /[1-9]/.test(t) ? '−' : '') + t; };
     const czPct1 = v => { const t = czr(Math.abs(v)); return (v < 0 && t !== '0' ? '−' : '+') + t + ' %'; };   // +161,8 % / −20 %
+    /* The rank rule, said whenever it cuts the XP: an attack on a country 2 or
+     * more ranks below yours loses 5 % per rank past the first (at most 20 %),
+     * in place of the past-line cut. A rank left from another target showed
+     * only as low XP (the user, 14.12: McDavko's 8 kept for ghost's 12). */
+    const rankText = v => {
+        const pen = rankPenalty(v.yourRank, v.hisRank);
+        return pen < 0 ? `Hodnostní postih ${czPct1(pen)} XP: vaše hodnost ${cz(num(v.yourRank))}, jeho ${cz(num(v.hisRank))} `
+            + '(útok o 2 a více hodností níž: 5 % za každou hodnost rozdílu nad první, nejvýš 20 %, místo srážky za čarou). '
+            + 'Jestli jeho hodnost zůstala z jiného cíle, opravte ji.' : '';
+    };
     /* "s 29 100 tanky / mechy / stíhačkami" (instrumental plural) */
     const INSTR_CZ = { T: 'tanky', N: 'mechy', A: 'stíhačkami' };
     const upper = t => t.charAt(0).toUpperCase() + t.slice(1);
@@ -2458,6 +2469,8 @@
             const i = res.types[t];
             if (i.why && i.why !== 'xp') notes.push(warn(upper(whyText(res, { type: t, why: i.why })) + '.'));
         });
+        // the nálet planner above says it in full whenever it plans (his jets known)
+        if (rankText(v)) notes.push(warn(res.s0.J >= 1 ? `Hodnostní postih ${czPct1(c.rankPen)} XP jako v plánovači náletu výše (vaše hodnost ${cz(num(v.yourRank))}, jeho ${cz(num(v.hisRank))}).` : rankText(v)));
         if (!c.army) notes.push('Bez velikosti armády počítám dopřipravení vždy 5 tahů.');
         else if (c.army > c.armyIn + 1e-9) {
             // the nálet planner above says it in full whenever it plans (his jets known)
