@@ -94,6 +94,13 @@ section('XP: the nálet preset (4.12)');
     ok('no prestiž, no XP', P.xpRaid({ D, A, pa: 0, pd: 1793000 }) === null);
     const big = P.xpRaid({ D: 40000, A: 60000, pa: 1e6, pd: 1e6, war: 1 });
     eq('above 18k only half counts', big, 18000 + 0.5 * (0.36 * 60000 - 18000), 1e-6);
+    // rank 15 (Ničitel populace): +5 % XP, beside mozek and before the 18k bend (16.12)
+    eq('rank 15: × 1,05 (under 18k)', P.xpRaid({ D, A, pa: 1095000, pd: 1793000, war: 1, rank15: true }), P.xpRaid({ D, A, pa: 1095000, pd: 1793000, war: 1 }) * 1.05, 1e-6);
+    eq('rank 15 above 18k: inside the bend', P.xpRaid({ D: 40000, A: 60000, pa: 1e6, pd: 1e6, war: 1, rank15: true }), 18000 + 0.5 * (0.36 * 60000 * 1.05 - 18000), 1e-6);
+    {
+        const r14 = P.planCombined(Object.assign({}, GHOST, { yourRank: 14, hisRank: 13 })), r15 = P.planCombined(Object.assign({}, GHOST, { yourRank: 15, hisRank: 14 }));
+        eq('planner: your rank 15 → the same raids at × 1,05 XP', r15.run.rows[0].xp / r14.run.rows[0].xp, 1.05, 1e-9);
+    }
     eq('rank rule: 12 vs 9 = −10 %', P.rankPenalty(12, 9), -10);
     eq('rank rule: a lead of 1 is free', P.rankPenalty(12, 11), 0);
     const plain = P.xpRaid({ D, A, pa: 1095000, pd: 1793000, war: 1 });

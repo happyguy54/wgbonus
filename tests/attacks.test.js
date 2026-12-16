@@ -1083,6 +1083,9 @@ section('wars from the alliance page (p=aliance, Aktuální války)');
         [pen(8, 7), pen(8, 6), pen(8, 5), pen(8, 4), pen(8, 3), pen(8, 2)].join(','), '0,-5,-10,-15,-20,-20');
     eq('below rank 5, or a higher defender: nothing', `${pen(4, 1)}/${pen(6, 9)}`, '0/0');
     eq('the literal rule stays as its own variable', A.scopeFor({ typ: 'nocni', hodnost_utocnik: 8, hodnost_obrance: 6 }, {}).hodnost_bonus, -10);
+    // Rank 15 (Ničitel populace) and up: +5 % XP from attacks and defences (16.12)
+    const r15 = (hu, hd) => { const s = A.scopeFor({ typ: 'nalet', hodnost_utocnik: hu, hodnost_obrance: hd }, {}); return `${s.hodnost_xp}/${s.hodnost_xp_obrance}`; };
+    eq('hodnost_xp: 1 at 14, 1.05 at 15 and 17; the defender\'s own', [r15(14, 12), r15(15, 12), r15(17, 15), r15(13, 16)].join(' '), '1/1 1.05/1 1.05/1.05 1/1.05');
     eq('a guessed defender at lead 4: one rank lower changes it now (15 -> 20 %)', ru(9, 1, 5, 0), true);
     eq('a guessed defender at lead 6: 20 % either way', ru(11, 1, 5, 0), false);
     // War state as an XP factor: half in a just-declared war, +10 % in the first full hour.

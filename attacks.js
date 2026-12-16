@@ -2102,6 +2102,13 @@
         // attacker's lead-1 rounds that day, 4 attacker-days, t ~ 3), and
         // #83's own rank-up on 8.10 (lead 1 -> 2) steps x0.949 (x0.95 vs x0.90).
         out.hodnost_postih = rankPenalty(out.hodnost_utocnik, out.hodnost_obrance);
+        // Rank 15 (Ničitel populace, 3 400k XP in the age) and up: +5 % XP
+        // from attacks and defences (help; the user, 16.12.2026, reaching it).
+        // hodnost_xp: the attacker's, for his attack XP; hodnost_xp_obrance:
+        // the defender's, for our XP in a defence. Higher ranks: +5 % as well
+        // until something else is known.
+        out.hodnost_xp = out.hodnost_utocnik >= 15 ? 1.05 : 1;
+        out.hodnost_xp_obrance = out.hodnost_obrance >= 15 ? 1.05 : 1;
 
         out.prestiz_pomer = out.prestiz_utocnik > 0
             ? out.prestiz_obrance / out.prestiz_utocnik

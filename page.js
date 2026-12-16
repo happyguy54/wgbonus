@@ -48,7 +48,7 @@
         // his defending general Vlastenec (help 6.3.3): your unit losses +2 % per level in every attack (his +4 %
         // defence per level comes with his bonus from the Bonus tab)
         VLAST_LOSS: 0.02,
-        XP_C: 0.36, XP_FLOOR: 150, XP_CAP: 18000, LINE_CUT: 0.05, MOZEK: 1.25,
+        XP_C: 0.36, XP_FLOOR: 150, XP_CAP: 18000, LINE_CUT: 0.05, MOZEK: 1.25, RANK15: 1.05,
         ROBO: 1.2,
         READY_FLOOR: 40, DOTACE: 2,
         // per level, help valky.htm 6.3.3; abilities multiply (6.3.2)
@@ -239,15 +239,18 @@
         if (!(p.pa > 0) || !(p.pd > 0)) return null;
         return xpCore(p.D, p.A, p.pa, p.pd, p.war, p.mozek, p.line, p.rankPen,
             p.c !== undefined ? p.c : M.XP_C, p.floor !== undefined ? p.floor : M.XP_FLOOR,
-            p.cut !== undefined ? p.cut : M.LINE_CUT, p.failed, p.step);
+            p.cut !== undefined ? p.cut : M.LINE_CUT, p.failed, p.step, p.rank15);
     }
-    function xpCore(Dr, A, pa, pd, war, mozek, line, rankPen, c, floor, cut, failed, step) {
+    /* rank15: your rank is 15 (Ničitel populace, 3 400k XP in the age) or more:
+     * +5 % XP (help; the user, 16.12), beside mozek (the presets' hodnost_xp). */
+    function xpCore(Dr, A, pa, pd, war, mozek, line, rankPen, c, floor, cut, failed, step, rank15) {
         const D = Dr <= 2.5 * A ? Dr : 2.5 * A + 0.25 * (Dr - 2.5 * A);
         const lr = Math.log(pd / pa);
         const pp = Math.exp(0.8 * lr - 0.5 * lr * lr) * Math.pow(pa / 1e6, -1 / 3);
         const h = 1 + (rankPen || 0) / 100;
         let x = Math.max(floor, c * (war > 0 ? war : 1) * (failed ? 0.25 : 1) * (D + A / 3) * pp * h);
         if (mozek) x *= M.MOZEK;
+        if (rank15) x *= M.RANK15;
         if (x > M.XP_CAP) x = M.XP_CAP + 0.5 * (x - M.XP_CAP);
         // step (noční since 9.12): x step past the line, the rank penalty kept (it multiplies); else the lower of the two
         if (step > 0) return x * (line ? step : 1);
@@ -344,7 +347,7 @@
         const rH = Math.min(100, pos(o.rH0, 100)) / 100;
         const margin = pos(o.margin, 1.2), raids = Math.min(30, Math.round(pos(o.raids, 10)));
         const cutoff = pos(o.cutoff, 80) / 100, refill = o.mode !== 'ready';
-        const war = pos(o.war, 1), rankPen = rankPenalty(o.yourRank, o.hisRank);
+        const war = pos(o.war, 1), rankPen = rankPenalty(o.yourRank, o.hisRank), rank15 = num(o.yourRank) >= 15;
         const sends = Array.isArray(o.sends) ? o.sends : null;
 
         let J = J0, B = pos(o.B, 0), Z = Z0, S = S0 === null ? 100 : S0;
@@ -374,7 +377,7 @@
             const la = M.LOSS_C * Math.pow(send, M.LOSS_N) * Math.pow(J + B / 2, M.LOSS_J) * Math.pow(n.H100 / n.Y, M.LOSS_R)
                 * Math.pow(rH, K.NAL.RH_EXP) * (po ? M.PO_LOSS : 1) * vlastF;
             const D = M.PR_JET * lj + M.PR_BUNKER * lb + M.PR_BASE * lz, A = M.PR_JET * la;
-            const xp = xpRaid({ D, A, pa, pd, war, mozek: o.mozek, line: o.line, rankPen });
+            const xp = xpRaid({ D, A, pa, pd, war, mozek: o.mozek, line: o.line, rankPen, rank15 });
             const share = army > 0 ? send / army : null;
             const rDrop = share !== null ? readyDrop(r, drop, share) : null;
             const rAfter = rDrop === null ? null : readyAfter(rDrop, !whole);
@@ -629,7 +632,7 @@
             gens: { strateg: !!o.strateg, nacionalista: !!o.nacionalista, osvoboditel: !!o.osvoboditel },
             // the nálet form's "no attack general from raid N": its raid N is the round's N-th nálet
             genLevel: o.genLevel, econFrom: pos(o.econFrom, Infinity),
-            war: pos(o.war, 1), mozek: !!o.mozek, line: !!o.line, rankPen: rankPenalty(o.yourRank, o.hisRank),
+            war: pos(o.war, 1), mozek: !!o.mozek, line: !!o.line, rankPen: rankPenalty(o.yourRank, o.hisRank), rank15: num(o.yourRank) >= 15,
             prod: pos(o.prod, 1150), prodM: pos(o.prodM, K.PROD_M), prodT: pos(o.prodT, K.PROD_T),
             army: null, armyIn: pos(o.army, null), drop: pos(o.drop, 5), turnCap: Math.max(2, Math.floor(pos(o.turnCap, Infinity))),
             dotace: ['always', 'never'].includes(o.dotace) ? o.dotace : 'from90', target: pos(o.target, 98),
@@ -679,7 +682,7 @@
     const tylDrop = r => r <= K.DROP.FLOOR ? 0
         : Math.min(K.DROP.CAP, Math.ceil(K.DROP.K * (r - K.DROP.FLOOR) - 1e-9), r - K.DROP.FLOOR);
     const xpOf = (c, D, A, s, t, failed) => (s.pa > 0 && s.pd > 0)
-        ? xpCore(D, A, s.pa, s.pd, c.war, c.mozek, c.line, c.rankPen, t.c, t.floor, t.cut, failed, t.step) : null;
+        ? xpCore(D, A, s.pa, s.pd, c.war, c.mozek, c.line, c.rankPen, t.c, t.floor, t.cut, failed, t.step, c.rank15) : null;
     const isFixed = pol => pol !== null && typeof pol === 'object';
 
     /* The least you must send of a type now: the margin over his strength
